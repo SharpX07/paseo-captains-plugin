@@ -3,12 +3,21 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildChat, type ChatEntry, type PendingMessage, settlePending } from "./chat-model";
 
 const TAIL = 200;
+const NO_PERMISSIONS: ChatPermission[] = [];
 const POLL_MS = 8_000;
 const REFETCH_DELAY_MS = 200;
+
+export interface ChatPermission {
+  id: string;
+  name: string;
+  title?: string;
+  description?: string;
+}
 
 interface Page {
   entries: ChatEntry[];
   running: boolean;
+  permissions: ChatPermission[];
 }
 
 const TURN_START = new Set(["turn_started"]);
@@ -46,7 +55,17 @@ export function useChat(agentId: string | null) {
         if (!alive) return;
         const entries = result.entries as unknown as ChatEntry[];
         const status = result.agent?.status ?? ref.status;
-        setPage({ entries, running: status === "running" || status === "initializing" });
+        const permissions = (result.agent?.pendingPermissions ?? []).map((request) => ({
+          id: request.id,
+          name: request.name,
+          title: request.title,
+          description: request.description,
+        }));
+        setPage({
+          entries,
+          running: status === "running" || status === "initializing",
+          permissions,
+        });
         setPending((current) => settlePending(current, entries));
         setError(null);
       } catch (caught) {
@@ -99,6 +118,24 @@ export function useChat(agentId: string | null) {
     [paseo, agentId],
   );
 
+  const respond = useCallback(
+    async (requestId: string, allow: boolean) => {
+      if (!agentId) return;
+      await paseo.agents.ref(agentId).respondToPermission({
+        requestId,
+        response: allow ? { behavior: "allow" } : { behavior: "deny" },
+      });
+      setPage(
+        (current) =>
+          current && {
+            ...current,
+            permissions: current.permissions.filter((item) => item.id !== requestId),
+          },
+      );
+    },
+    [paseo, agentId],
+  );
+
   const rows = useMemo(() => buildChat(page?.entries ?? [], pending), [page, pending]);
   return {
     rows,
@@ -106,5 +143,7 @@ export function useChat(agentId: string | null) {
     running: page?.running ?? false,
     error,
     send,
+    respond,
+    permissions: page?.permissions ?? NO_PERMISSIONS,
   };
 }

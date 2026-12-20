@@ -14,11 +14,12 @@ import {
   View,
 } from "react-native";
 import type { OpenScreen } from "./captains";
+import { ChatControls } from "./chat-controls";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, type Look, lookFor, MOOD_LABELS } from "./character";
 import type { Colors } from "./kit";
 import { type CaptainOverview, errorText, shortName, useOverview } from "./overview";
-import { useChat } from "./use-chat";
+import { type ChatPermission, useChat } from "./use-chat";
 
 const AVATAR = 30;
 const COLUMN = 760;
@@ -131,19 +132,46 @@ function buildStyles(c: Colors) {
       width: "100%",
       maxWidth: COLUMN,
       alignSelf: "center",
-      flexDirection: "row",
-      alignItems: "flex-end",
-      gap: 8,
-      paddingLeft: 16,
-      paddingRight: 6,
-      paddingVertical: 6,
-      borderRadius: 24,
+      gap: 4,
+      paddingTop: 8,
+      paddingLeft: 14,
+      paddingRight: 8,
+      paddingBottom: 8,
+      borderRadius: 22,
       backgroundColor: c.surface1,
       borderWidth: 1,
       borderColor: c.border,
     },
+    composerFooter: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: -6 },
+    permission: {
+      marginTop: 14,
+      marginLeft: AVATAR + 8,
+      padding: 14,
+      gap: 8,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: c.statusWarning,
+      backgroundColor: c.surface1,
+      maxWidth: 520,
+    },
+    permissionTitle: { color: c.foreground, fontSize: 14, fontWeight: "600" },
+    permissionText: { color: c.foregroundMuted, fontSize: 13, lineHeight: 18 },
+    permissionActions: { flexDirection: "row", gap: 8, marginTop: 2 },
+    allow: {
+      paddingVertical: 7,
+      paddingHorizontal: 14,
+      borderRadius: 16,
+      backgroundColor: c.accent,
+    },
+    allowText: { color: c.accentForeground, fontSize: 13, fontWeight: "600" },
+    deny: {
+      paddingVertical: 7,
+      paddingHorizontal: 14,
+      borderRadius: 16,
+      backgroundColor: c.surface2,
+    },
+    denyText: { color: c.foreground, fontSize: 13, fontWeight: "500" },
     input: {
-      flex: 1,
       color: c.foreground,
       fontSize: 15,
       lineHeight: 20,
@@ -374,11 +402,13 @@ function Composer({
   styles,
   colors,
   name,
+  agentId,
   onSend,
 }: {
   styles: Styles;
   colors: Colors;
   name: string;
+  agentId: string | null;
   onSend: (text: string) => Promise<void>;
 }) {
   const toast = useToast();
@@ -416,18 +446,58 @@ function Composer({
           placeholderTextColor={colors.foregroundMuted}
           style={styles.input}
         />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enviar"
-          disabled={!ready}
-          onPress={submit}
-          style={ready ? styles.send : styles.sendDisabled}
-        >
-          <Icon
-            name="ArrowUp"
-            size={18}
-            color={ready ? colors.accentForeground : colors.foregroundMuted}
-          />
+        <View style={styles.composerFooter}>
+          {agentId ? (
+            <ChatControls colors={colors} agentId={agentId} />
+          ) : (
+            <View style={styles.scroll} />
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Enviar"
+            disabled={!ready}
+            onPress={submit}
+            style={ready ? styles.send : styles.sendDisabled}
+          >
+            <Icon
+              name="ArrowUp"
+              size={18}
+              color={ready ? colors.accentForeground : colors.foregroundMuted}
+            />
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function PermissionCard({
+  styles,
+  permission,
+  onRespond,
+}: {
+  styles: Styles;
+  permission: ChatPermission;
+  onRespond: (id: string, allow: boolean) => void;
+}) {
+  const allow = useCallback(() => onRespond(permission.id, true), [onRespond, permission.id]);
+  const deny = useCallback(() => onRespond(permission.id, false), [onRespond, permission.id]);
+  return (
+    <View style={styles.permission}>
+      <Text style={styles.permissionTitle}>
+        {permission.title ?? `Quiere usar ${permission.name}`}
+      </Text>
+      {permission.description ? (
+        <Text style={styles.permissionText} numberOfLines={6}>
+          {permission.description}
+        </Text>
+      ) : null}
+      <View style={styles.permissionActions}>
+        <Pressable accessibilityRole="button" onPress={allow} style={styles.allow}>
+          <Text style={styles.allowText}>Permitir</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={deny} style={styles.deny}>
+          <Text style={styles.denyText}>Rechazar</Text>
         </Pressable>
       </View>
     </View>
@@ -444,6 +514,8 @@ function Transcript({
   rows,
   loaded,
   running,
+  permissions,
+  onRespond,
 }: {
   styles: Styles;
   colors: Colors;
@@ -452,6 +524,8 @@ function Transcript({
   rows: ChatRow[];
   loaded: boolean;
   running: boolean;
+  permissions: readonly ChatPermission[];
+  onRespond: (id: string, allow: boolean) => void;
 }) {
   const scroll = useRef<ScrollView>(null);
   const pinned = useRef(true);
@@ -485,7 +559,15 @@ function Transcript({
       {rows.map((row) => (
         <ChatRowView key={row.key} styles={styles} colors={colors} row={row} look={look} />
       ))}
-      {typing ? (
+      {permissions.map((permission) => (
+        <PermissionCard
+          key={permission.id}
+          styles={styles}
+          permission={permission}
+          onRespond={onRespond}
+        />
+      ))}
+      {typing && permissions.length === 0 ? (
         <View style={styles.typing}>
           <CaptainAvatar shape={look.shape} color={look.color} state="typing" size={AVATAR} />
           <Text style={styles.typingText}>escribiendo…</Text>
@@ -515,6 +597,16 @@ function CaptainChat({
     () => openScreen({ screenId: "captain", params: { id: captain.id } }),
     [openScreen, captain.id],
   );
+  const toast = useToast();
+  const { respond: respondTo } = chat;
+  const respond = useCallback(
+    (id: string, allow: boolean) => {
+      respondTo(id, allow).catch((error: unknown) =>
+        toast.show(errorText(error), { variant: "error" }),
+      );
+    },
+    [respondTo, toast],
+  );
   const onRaw = useMemo(
     () => (navigation && agentId ? () => navigation.openAgent({ agentId }) : null),
     [navigation, agentId],
@@ -541,9 +633,17 @@ function CaptainChat({
         rows={chat.rows}
         loaded={chat.loaded}
         running={chat.running}
+        permissions={chat.permissions}
+        onRespond={respond}
       />
       {chat.error ? <Text style={styles.error}>{chat.error}</Text> : null}
-      <Composer styles={styles} colors={colors} name={shortName(captain.id)} onSend={chat.send} />
+      <Composer
+        styles={styles}
+        colors={colors}
+        name={shortName(captain.id)}
+        agentId={agentId}
+        onSend={chat.send}
+      />
     </KeyboardAvoidingView>
   );
 }
