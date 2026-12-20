@@ -143,6 +143,28 @@ export const usageHistoryRpc = defineRpc({
   }),
 });
 
+// A Capitán's Marineros with what Paseo says about each right now, for the chat's side panel.
+export const captainCrewRpc = defineRpc({
+  name: "captains.captain.crew",
+  input: z.object({ id: z.string() }),
+  output: z.object({
+    marineros: z.array(
+      marineroSchema.extend({
+        // Paseo's view: null for one on an estación or one Paseo no longer finds.
+        live: z
+          .object({
+            status: z.string(),
+            permissions: z.number(),
+            model: z.string().nullable(),
+            error: z.string().nullable(),
+          })
+          .nullable(),
+      }),
+    ),
+  }),
+});
+export type CrewMember = z.infer<typeof captainCrewRpc.output>["marineros"][number];
+
 export const createTicketRpc = defineRpc({
   name: "captains.ticket.create",
   input: z.object({

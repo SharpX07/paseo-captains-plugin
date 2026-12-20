@@ -21,6 +21,17 @@ export type ChatRow =
     }
   | { kind: "event"; key: string; tag: string; text: string; at: string }
   | { kind: "tools"; key: string; calls: { key: string; name: string }[]; running: boolean }
+  // A Marinero the Capitán launched, failed to launch, or that finished a turn.
+  | {
+      kind: "crew";
+      key: string;
+      action: "launching" | "launched" | "failed" | "assigned" | "finished";
+      // Empty when the timeline does not name the Marinero; the screen looks it up by agentId.
+      title: string;
+      agentId: string | null;
+      detail: string | null;
+      at: string;
+    }
   | { kind: "time"; key: string; at: string }
   | { kind: "error"; key: string; text: string };
 
@@ -37,6 +48,82 @@ function toolName(item: ChatEntry["item"]) {
   const mcp = item.mcp as { server?: string; tool?: string } | undefined;
   if (mcp?.tool) return mcp.tool;
   return typeof item.name === "string" ? item.name : "herramienta";
+}
+
+const LAUNCH_TOOLS = new Set(["create_agent", "marinero_estacion"]);
+const SEND_TOOLS = new Set(["send_agent_prompt", "marinero_estacion_enviar"]);
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+}
+
+// The refusal text inside a failed tool result, which arrives as JSON with an `error` field.
+function failureText(error: unknown) {
+  const content = record(error).content;
+  if (typeof content !== "string") return null;
+  try {
+    const parsed = record(JSON.parse(content));
+    return typeof parsed.error === "string" ? parsed.error : content;
+  } catch {
+    return content;
+  }
+}
+
+function launchRow(entry: ChatEntry, key: string): ChatRow {
+  const { item } = entry;
+  const detail = record(item.detail);
+  const input = record(detail.input);
+  const output = record(record(detail.output).output);
+  const title = typeof input.title === "string" ? input.title : "Marinero";
+  const agentId = typeof output.agentId === "string" ? output.agentId : null;
+  let action: "launching" | "launched" | "failed" = "launched";
+  if (item.status === "running") action = "launching";
+  else if (item.status === "failed" || !agentId) action = "failed";
+  return {
+    kind: "crew",
+    key,
+    action,
+    title,
+    agentId,
+    detail: action === "failed" ? failureText(item.error) : null,
+    at: entry.timestamp,
+  };
+}
+
+// The Capitán gave more work to a Marinero it already had.
+function assignedRow(entry: ChatEntry, key: string): ChatRow {
+  const { item } = entry;
+  const input = record(record(item.detail).input);
+  const prompt = typeof input.prompt === "string" ? input.prompt : (input.text ?? "");
+  const id = input.agentId ?? input.agent_id;
+  const agentId = typeof id === "string" ? id : null;
+  const failed = item.status === "failed";
+  return {
+    kind: "crew",
+    key,
+    action: failed ? "failed" : "assigned",
+    title: "",
+    agentId,
+    detail: failed ? failureText(item.error) : plainPreview(String(prompt)).slice(0, 400),
+    at: entry.timestamp,
+  };
+}
+
+// Paseo's note that a subscribed agent settled: "Agent <id> (<title>) finished." then its answer.
+function finishedRow(entry: ChatEntry, key: string): ChatRow {
+  const detail = record(entry.item.detail);
+  const text = typeof detail.text === "string" ? detail.text : "";
+  const agentId = /Agent ([0-9a-f-]{36})/.exec(text)?.[1] ?? null;
+  const answer = /<agent-response>\s*([\s\S]*?)(?:<\/agent-response>|$)/.exec(text)?.[1] ?? null;
+  return {
+    kind: "crew",
+    key,
+    action: "finished",
+    title: typeof detail.label === "string" ? detail.label : "Marinero",
+    agentId,
+    detail: answer ? plainPreview(answer).slice(0, 400) : null,
+    at: entry.timestamp,
+  };
 }
 
 function rowFor(entry: ChatEntry): ChatRow | null {
@@ -69,6 +156,9 @@ function rowFor(entry: ChatEntry): ChatRow | null {
         last: true,
       };
     case "tool_call":
+      if (LAUNCH_TOOLS.has(toolName(item))) return launchRow(entry, key);
+      if (SEND_TOOLS.has(toolName(item))) return assignedRow(entry, key);
+      if (item.name === "agent_finished") return finishedRow(entry, key);
       return {
         kind: "tools",
         key,
@@ -107,7 +197,7 @@ export function buildChat(entries: readonly ChatEntry[], pending: readonly Pendi
       previous.running ||= row.running;
       return;
     }
-    if (row.kind === "message" || row.kind === "event") {
+    if (row.kind === "message" || row.kind === "event" || row.kind === "crew") {
       if (needsTime(lastAt, row.at)) rows.push({ kind: "time", key: `t${row.key}`, at: row.at });
       lastAt = row.at;
     }

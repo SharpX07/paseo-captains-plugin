@@ -1,6 +1,7 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Markdown, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   type NativeScrollEvent,
@@ -13,16 +14,26 @@ import {
   type TextInputKeyPressEventData,
   View,
 } from "react-native";
+import type { Overview } from "../shared/rpc";
+import { CaptainPanel } from "./captain-panel";
 import type { OpenScreen } from "./captains";
 import { ChatControls } from "./chat-controls";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, type Look, lookFor, MOOD_LABELS } from "./character";
 import type { Colors } from "./kit";
-import { type CaptainOverview, errorText, shortName, useMarkRead, useOverview } from "./overview";
+import {
+  type CaptainOverview,
+  errorText,
+  OVERVIEW_KEY,
+  shortName,
+  useMarkRead,
+  useOverview,
+} from "./overview";
 import { type ChatPermission, useChat } from "./use-chat";
 
 const AVATAR = 30;
 const COLUMN = 760;
+const PANEL_WIDTH = 340;
 
 const sheets = new WeakMap<Colors, ReturnType<typeof buildStyles>>();
 function chatStyles(colors: Colors) {
@@ -50,6 +61,60 @@ function bubble(background: string, side: "left" | "right", first: boolean, last
 function buildStyles(c: Colors) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.surface0 },
+    split: { flex: 1, flexDirection: "row", backgroundColor: c.surface0 },
+    chatPane: { flex: 1, minWidth: 0 },
+    sidePane: {
+      width: PANEL_WIDTH,
+      borderLeftWidth: StyleSheet.hairlineWidth,
+      borderLeftColor: c.border,
+      backgroundColor: c.surface0,
+    },
+    iconButtonActive: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surface2,
+    },
+    crew: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      marginLeft: AVATAR + 8,
+      marginVertical: 6,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface1,
+      maxWidth: 560,
+    },
+    crewWarning: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      marginLeft: AVATAR + 8,
+      marginVertical: 6,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: c.statusWarning,
+      backgroundColor: c.surface1,
+      maxWidth: 560,
+    },
+    crewText: { flex: 1, minWidth: 0, gap: 2 },
+    crewTitle: { color: c.foreground, fontSize: 13, fontWeight: "600" },
+    crewDetail: { color: c.foregroundMuted, fontSize: 12, lineHeight: 17 },
+    crewOpen: {
+      paddingVertical: 5,
+      paddingHorizontal: 10,
+      borderRadius: 12,
+      backgroundColor: c.surface2,
+    },
+    crewOpenText: { color: c.foreground, fontSize: 12, fontWeight: "500" },
     header: {
       flexDirection: "row",
       alignItems: "center",
@@ -320,18 +385,115 @@ function ToolsLine({
   );
 }
 
+type CrewRow = Extract<ChatRow, { kind: "crew" }>;
+
+const CREW_ICONS: Record<CrewRow["action"], string> = {
+  launching: "Loader",
+  launched: "Rocket",
+  failed: "TriangleAlert",
+  assigned: "Send",
+  finished: "CircleCheck",
+};
+
+function crewHeadline(row: CrewRow, name: string) {
+  switch (row.action) {
+    case "launching":
+      return `Lanzando un Marinero · ${name}`;
+    case "launched":
+      return `Lanzó un Marinero · ${name}`;
+    case "failed":
+      return row.title ? `No pudo lanzar a ${name}` : `No pudo escribirle a ${name}`;
+    case "assigned":
+      return `Le encargó trabajo a ${name}`;
+    default:
+      return `${name} terminó`;
+  }
+}
+
+function crewColor(colors: Colors, action: CrewRow["action"]) {
+  if (action === "failed") return colors.statusWarning;
+  if (action === "finished") return colors.statusSuccess;
+  return colors.accent;
+}
+
+// A Marinero moment in the chat: launched, refused, given work or finished. It opens the Marinero.
+function CrewMarker({
+  styles,
+  colors,
+  row,
+  name,
+  onOpenAgent,
+}: {
+  styles: Styles;
+  colors: Colors;
+  row: CrewRow;
+  name: string;
+  onOpenAgent: ((agentId: string) => void) | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const toggle = useCallback(() => setOpen((value) => !value), []);
+  const { agentId } = row;
+  const openAgent = useCallback(() => {
+    if (agentId) onOpenAgent?.(agentId);
+  }, [onOpenAgent, agentId]);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={crewHeadline(row, name)}
+      onPress={toggle}
+      style={row.action === "failed" ? styles.crewWarning : styles.crew}
+    >
+      <Icon name={CREW_ICONS[row.action]} size={16} color={crewColor(colors, row.action)} />
+      <View style={styles.crewText}>
+        <Text style={styles.crewTitle} numberOfLines={open ? undefined : 1}>
+          {crewHeadline(row, name)}
+        </Text>
+        {row.detail ? (
+          <Text style={styles.crewDetail} numberOfLines={open ? undefined : 2}>
+            {row.detail}
+          </Text>
+        ) : null}
+      </View>
+      {agentId && onOpenAgent ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Abrir ${name}`}
+          onPress={openAgent}
+          style={styles.crewOpen}
+        >
+          <Text style={styles.crewOpenText}>Abrir</Text>
+        </Pressable>
+      ) : null}
+    </Pressable>
+  );
+}
+
 function ChatRowView({
   styles,
   colors,
   row,
   look,
+  names,
+  onOpenAgent,
 }: {
   styles: Styles;
   colors: Colors;
   row: ChatRow;
   look: Look;
+  names: ReadonlyMap<string, string>;
+  onOpenAgent: ((agentId: string) => void) | null;
 }) {
   switch (row.kind) {
+    case "crew":
+      return (
+        <CrewMarker
+          styles={styles}
+          colors={colors}
+          row={row}
+          name={row.title || (row.agentId ? names.get(row.agentId) : undefined) || "un Marinero"}
+          onOpenAgent={onOpenAgent}
+        />
+      );
     case "message":
       return <Message styles={styles} row={row} look={look} />;
     case "event":
@@ -356,6 +518,9 @@ function Header({
   onDetail,
   onSettings,
   onRaw,
+  working,
+  panelOpen,
+  onTogglePanel,
 }: {
   styles: Styles;
   colors: Colors;
@@ -365,7 +530,12 @@ function Header({
   onDetail: () => void;
   onSettings: () => void;
   onRaw: (() => void) | null;
+  working: number;
+  panelOpen: boolean;
+  onTogglePanel: () => void;
 }) {
+  const crewNote =
+    working > 0 ? ` · ${working} ${working === 1 ? "Marinero" : "Marineros"} trabajando` : "";
   const state = running && look.state === "idle" ? "working" : look.state;
   return (
     <View style={styles.header}>
@@ -375,7 +545,9 @@ function Header({
           {shortName(captain.id)}
         </Text>
         <Text style={running ? styles.statusLive : styles.status} numberOfLines={1}>
-          {running ? "Trabajando…" : `${MOOD_LABELS[state]} · dominio ${captain.domain}`}
+          {running
+            ? `Trabajando…${crewNote}`
+            : `${MOOD_LABELS[state]}${crewNote || ` · dominio ${captain.domain}`}`}
         </Text>
       </View>
       {onRaw ? (
@@ -404,9 +576,25 @@ function Header({
       >
         <Icon name="Settings2" size={18} color={colors.foregroundMuted} />
       </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={panelOpen ? "Ocultar detalles" : "Ver detalles y Marineros"}
+        accessibilityState={panelOpen ? SELECTED : UNSELECTED}
+        onPress={onTogglePanel}
+        style={panelOpen ? styles.iconButtonActive : styles.iconButton}
+      >
+        <Icon
+          name="PanelRight"
+          size={18}
+          color={panelOpen ? colors.foreground : colors.foregroundMuted}
+        />
+      </Pressable>
     </View>
   );
 }
+
+const SELECTED = { selected: true };
+const UNSELECTED = { selected: false };
 
 function Composer({
   styles,
@@ -526,11 +714,15 @@ function Transcript({
   running,
   permissions,
   onRespond,
+  names,
+  onOpenAgent,
 }: {
   styles: Styles;
   colors: Colors;
   captain: CaptainOverview;
   look: Look;
+  names: ReadonlyMap<string, string>;
+  onOpenAgent: ((agentId: string) => void) | null;
   rows: ChatRow[];
   loaded: boolean;
   running: boolean;
@@ -567,7 +759,15 @@ function Transcript({
         </View>
       ) : null}
       {rows.map((row) => (
-        <ChatRowView key={row.key} styles={styles} colors={colors} row={row} look={look} />
+        <ChatRowView
+          key={row.key}
+          styles={styles}
+          colors={colors}
+          row={row}
+          look={look}
+          names={names}
+          onOpenAgent={onOpenAgent}
+        />
       ))}
       {permissions.map((permission) => (
         <PermissionCard
@@ -587,22 +787,45 @@ function Transcript({
   );
 }
 
+// When the chat shows a new Marinero moment, the side panel and the overview read again at once
+// instead of on their next poll.
+function useCrewRefresh(captainId: string, rows: readonly ChatRow[]) {
+  const queryClient = useQueryClient();
+  const crewRows = rows.filter((row) => row.kind === "crew").length;
+  const seen = useRef(crewRows);
+  useEffect(() => {
+    if (crewRows === seen.current) return;
+    seen.current = crewRows;
+    queryClient.invalidateQueries({ queryKey: ["captains", "crew", captainId] }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY }).catch(() => {});
+  }, [crewRows, captainId, queryClient]);
+}
+
 function CaptainChat({
   colors,
   captain,
+  data,
   look,
+  compact,
   navigation,
   openScreen,
 }: {
   colors: Colors;
   captain: CaptainOverview;
+  data: Overview;
   look: Look;
+  compact: boolean;
   navigation: PluginScreenProps["navigation"];
   openScreen: OpenScreen;
 }) {
   const styles = chatStyles(colors);
   const chat = useChat(captain.agentId);
   useMarkRead(captain, chat.lastCaptainAt);
+  useCrewRefresh(captain.id, chat.rows);
+  // Open by default where there is room for it; on a phone it replaces the chat when opened.
+  const [panelOpen, setPanelOpen] = useState(!compact);
+  const togglePanel = useCallback(() => setPanelOpen((value) => !value), []);
+  const closePanel = useCallback(() => setPanelOpen(false), []);
   const agentId = captain.agentId;
   const onDetail = useCallback(
     () => openScreen({ screenId: "captain", params: { id: captain.id } }),
@@ -626,46 +849,87 @@ function CaptainChat({
     () => (navigation && agentId ? () => navigation.openAgent({ agentId }) : null),
     [navigation, agentId],
   );
+  const onOpenAgent = useMemo(
+    () => (navigation ? (id: string) => navigation.openAgent({ agentId: id }) : null),
+    [navigation],
+  );
+  const mine = useMemo(
+    () => data.marineros.filter((marinero) => marinero.captainId === captain.id),
+    [data.marineros, captain.id],
+  );
+  const names = useMemo(
+    () =>
+      new Map(
+        mine.map((marinero) => [
+          marinero.agentId,
+          marinero.title ?? `Marinero ${marinero.agentId.slice(0, 8)}`,
+        ]),
+      ),
+    [mine],
+  );
+  const working = mine.filter(
+    (marinero) => marinero.status === "trabajando" && !marinero.archivedAt,
+  ).length;
+  const panel = (
+    <CaptainPanel
+      colors={colors}
+      captain={captain}
+      data={data}
+      navigation={navigation}
+      openScreen={openScreen}
+      onClose={closePanel}
+    />
+  );
+  if (compact && panelOpen) return <View style={styles.screen}>{panel}</View>;
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <Header
-        styles={styles}
-        colors={colors}
-        captain={captain}
-        look={look}
-        running={chat.running}
-        onDetail={onDetail}
-        onSettings={onSettings}
-        onRaw={onRaw}
-      />
-      <Transcript
-        styles={styles}
-        colors={colors}
-        captain={captain}
-        look={look}
-        rows={chat.rows}
-        loaded={chat.loaded}
-        running={chat.running}
-        permissions={chat.permissions}
-        onRespond={respond}
-      />
-      {chat.error ? <Text style={styles.error}>{chat.error}</Text> : null}
-      <Composer
-        styles={styles}
-        colors={colors}
-        name={shortName(captain.id)}
-        agentId={agentId}
-        onSend={chat.send}
-      />
-    </KeyboardAvoidingView>
+    <View style={styles.split}>
+      <KeyboardAvoidingView
+        style={styles.chatPane}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <Header
+          styles={styles}
+          colors={colors}
+          captain={captain}
+          look={look}
+          running={chat.running}
+          onDetail={onDetail}
+          onSettings={onSettings}
+          onRaw={onRaw}
+          working={working}
+          panelOpen={panelOpen}
+          onTogglePanel={togglePanel}
+        />
+        <Transcript
+          styles={styles}
+          colors={colors}
+          captain={captain}
+          look={look}
+          names={names}
+          onOpenAgent={onOpenAgent}
+          rows={chat.rows}
+          loaded={chat.loaded}
+          running={chat.running}
+          permissions={chat.permissions}
+          onRespond={respond}
+        />
+        {chat.error ? <Text style={styles.error}>{chat.error}</Text> : null}
+        <Composer
+          styles={styles}
+          colors={colors}
+          name={shortName(captain.id)}
+          agentId={agentId}
+          onSend={chat.send}
+        />
+      </KeyboardAvoidingView>
+      {panelOpen ? <View style={styles.sidePane}>{panel}</View> : null}
+    </View>
   );
 }
 
 export function ChatScreen({
   theme,
+  layout,
   params,
   navigation,
   openScreen,
@@ -693,7 +957,9 @@ export function ChatScreen({
       key={captain.id}
       colors={colors}
       captain={captain}
+      data={data}
       look={look}
+      compact={layout.compact}
       navigation={navigation}
       openScreen={openScreen}
     />

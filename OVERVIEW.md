@@ -14,7 +14,11 @@ decide desde el Buzón y es el único que ordena un merge.
   fondo: no aparece entre los hilos, sino en su propia sección de la barra lateral, con un personaje
   animado que muestra si trabaja, espera o tiene algo en el Buzón, y su último mensaje. Al hacer
   clic se abre su chat: burbujas, sin el detalle de herramientas, con los avisos del harness como
-  marcas. El detalle completo sigue en la vista normal del agente. Una bolita marca el chat con un
+  marcas. Cada Marinero que lanza, que la Capitanía le rechaza, al que le encarga más trabajo o
+  que termina aparece en el chat como una tarjeta que abre al Marinero. A la derecha, un panel de
+  detalles lista sus Marineros con el estado que Paseo ve ahora (trabajando, en espera, pide
+  permiso, con error), sus tickets y datos del Capitán. El detalle completo sigue en la vista
+  normal del agente. Una bolita marca el chat con un
   mensaje del Capitán que no has abierto; lo leído se guarda en el estado, así que vale para todos
   tus dispositivos. En sus ajustes cambias su personaje, modelo, razonamiento y modo, o lo das de
   baja: se archiva su agente y su historial se conserva. No se da de baja con tickets abiertos ni

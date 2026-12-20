@@ -3,10 +3,11 @@ import { pruneBodega } from "./server/cleanup";
 import { Crew, type PaseoApi } from "./server/crew";
 import { start } from "./server/harness";
 import { registerHooks } from "./server/hooks";
-import { overview, usageHistory } from "./server/overview";
+import { captainCrew, overview, usageHistory } from "./server/overview";
 import { systemStatus } from "./server/system";
 import {
   answerAskRpc,
+  captainCrewRpc,
   createCaptainRpc,
   createTicketRpc,
   markCaptainReadRpc,
@@ -65,6 +66,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(statusRpc, async (_input, context) => {
     remember(context.paseo);
     return systemStatus(crew, context.paseo, await current);
+  });
+  server.handle(captainCrewRpc, async (input, context) => {
+    remember(context.paseo);
+    return captainCrew(crew, context.paseo, input.id);
   });
   server.handle(usageHistoryRpc, async (input) => usageHistory(crew, input.days));
   server.handle(markCaptainReadRpc, async (input) => {

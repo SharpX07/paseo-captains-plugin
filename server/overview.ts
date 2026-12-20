@@ -41,6 +41,40 @@ export async function usageHistory(crew: Crew, days: number) {
   return { days: list, rows: state.usageByDay(first.toISOString()) };
 }
 
+// Archived Marineros listed after the live ones, newest first.
+const ARCHIVED_SHOWN = 20;
+
+export async function captainCrew(crew: Crew, paseo: PaseoApi, captainId: string) {
+  const state = await crew.state();
+  if (!state.captain(captainId)) throw new Error(`No existe el Capitán ${captainId}`);
+  const all = state.marineros(captainId).toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const alive = all.filter((marinero) => !marinero.archivedAt);
+  const archived = all.filter((marinero) => marinero.archivedAt).slice(0, ARCHIVED_SHOWN);
+  const marineros = await Promise.all(
+    alive.concat(archived).map(async (marinero) => {
+      const refreshed =
+        marinero.archivedAt || marinero.serverId
+          ? null
+          : await paseo.agents
+              .ref(marinero.agentId)
+              .refresh()
+              .catch(() => null);
+      const agent = refreshed?.agent;
+      return Object.assign(marinero, {
+        live: agent
+          ? {
+              status: agent.status,
+              permissions: agent.pendingPermissions?.length ?? 0,
+              model: agent.model ?? null,
+              error: agent.lastError ?? null,
+            }
+          : null,
+      });
+    }),
+  );
+  return { marineros };
+}
+
 export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
   const state = await crew.state();
   const settings = await crew.settings();
