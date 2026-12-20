@@ -354,7 +354,8 @@ function Tickets({ colors, data }: { colors: Colors; data: Overview }) {
             ))}
             {crew.map((marinero) => (
               <Muted key={marinero.agentId} colors={colors}>
-                Marinero {marinero.title ?? marinero.agentId.slice(0, 8)}: {marinero.status}
+                Marinero {marinero.title ?? marinero.agentId.slice(0, 8)}
+                {marinero.serverId ? " (estación)" : ""}: {marinero.status}
                 {marinero.summary ? ` · ${marinero.summary}` : ""}
               </Muted>
             ))}

@@ -74,6 +74,8 @@ export const marineroSchema = z.object({
   evidence: z.array(z.string()),
   createdAt: z.string(),
   updatedAt: z.string(),
+  // The estación it runs on, when it does not run on this daemon.
+  serverId: z.string().nullable().optional(),
 });
 
 export const usageSchema = z.object({

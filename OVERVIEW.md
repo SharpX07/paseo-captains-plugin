@@ -15,6 +15,15 @@ decide desde el Buzón y es el único que ordena un merge.
   y reportan con `report`, siempre con evidencia en la Bodega.
 - **Capitanía.** Rechaza en código la creación de un Marinero por concurrencia, presupuesto
   (tokens, US$ o ejecuciones), modelo no permitido o falta de memoria o disco.
+- **Estaciones.** Un host conectado a este daemon (`paseo host`) con la metadata
+  `captains.station=true` recibe Marineros: el Capitán los lanza con `marinero_estacion` y les
+  escribe con `marinero_estacion_enviar`. La estación no necesita el plugin. El plugin de aquí pone
+  el perfil del Marinero allí, crea el worktree en la estación y vigila el turno. El bloque JSON
+  con que termina el Marinero se guarda como su reporte. Metadata opcional: `captains.root` (dónde
+  están los clones; por defecto la misma ruta que aquí) y `captains.maxMarineros` (por defecto 4).
+  La estación usa sus propias credenciales de agente y de `gh`. Su evidencia son citas
+  (comandos, commits, PR, CI) y no archivos de la Bodega. El presupuesto vale igual; la memoria,
+  el disco y el límite de agentes de esta máquina no.
 - **Despertar.** Por defecto, el aviso nativo de Paseo. Con el modo Vigía, los resultados de rutina
   llegan agrupados y los fallos, bloqueos, cambios de contrato y permisos, al instante. Un latido
   despierta a un Capitán inactivo con tickets en curso.
@@ -42,5 +51,6 @@ Bajo la raíz configurada (por defecto `/var/harness`):
 | `artifacts/`           | Bodega: evidencia de los Marineros y reportes del Inspector, por ticket |
 | `state/harness.sqlite` | Estado: Capitanes, tickets, Asks, Marineros, rondas y consumo           |
 
-El plugin mantiene tres perfiles de proveedor en la configuración del daemon. Usa `gh`, con la
+El plugin mantiene tres perfiles de proveedor en la configuración del daemon y el del Marinero en
+cada estación. Usa `gh`, con la
 sesión de la máquina, para leer PRs, comentar la guía y mergear.
