@@ -360,6 +360,8 @@ export class Crew {
       idempotencyKey?: string;
       kind?: TicketKind;
       source?: string;
+      // The assigned Capitán is the one filing the ticket in its own turn: it already knows.
+      selfFiled?: boolean;
     },
   ): Promise<{ ticket: Ticket; created: boolean }> {
     const state = await this.state();
@@ -382,7 +384,11 @@ export class Crew {
       idempotencyKey: input.idempotencyKey ?? null,
     });
     if (captain) {
-      await this.assign(paseo, ticket, captain, "asignado a mano");
+      if (input.selfFiled) {
+        await this.assign(paseo, ticket, captain, "lo creó el propio Capitán", false);
+      } else {
+        await this.assign(paseo, ticket, captain, "asignado a mano");
+      }
     } else {
       // Triage can take a minute when the Práctico agent runs; the RPC answers at once.
       void this.triage(paseo, ticket, input.labels).catch((error: unknown) =>
@@ -471,10 +477,16 @@ export class Crew {
     });
   }
 
-  private async assign(paseo: PaseoApi, ticket: Ticket, captain: Captain, why: string) {
+  private async assign(
+    paseo: PaseoApi,
+    ticket: Ticket,
+    captain: Captain,
+    why: string,
+    notify = true,
+  ) {
     const state = await this.state();
     state.assignTicket(ticket.id, captain.id, `Ruteado a ${captain.id} (${why}).`);
-    await this.tell(paseo, captain, ticketMessage(ticket));
+    if (notify) await this.tell(paseo, captain, ticketMessage(ticket));
   }
 
   // Buzón

@@ -9,6 +9,7 @@ decide desde el Buzón y es el único que ordena un merge.
 - **Tickets.** Entran por la pestaña Tickets del Puente, con un Capitán elegido o sin él. Sin Capitán, el
   Práctico decide: primero por reglas (etiqueta, dominio en el texto) y, si no alcanzan, con un
   agente corto. Si un dominio tiene varios Capitanes, el ticket va al menos cargado.
+  El Capitán también crea los suyos con `ticket_create` para las tareas que Miguel le pide en el chat.
 - **Capitán.** Un agente de Paseo por dominio con el perfil `captains-capitan`. Escribe su plan en
   la Bitácora, congela un contrato por ticket y lanza Marineros con `create_agent`. Es un agente de
   fondo: no aparece entre los hilos, sino en su propia sección de la barra lateral, con un personaje

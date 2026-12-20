@@ -372,6 +372,41 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
       },
     }),
     defineAgentTool({
+      name: "ticket_create",
+      title: "Crear un ticket propio",
+      description:
+        "Registra como ticket tuyo una tarea que Miguel te pide directamente en el chat y que no tiene ticket. Queda asignado a ti. Hazlo antes de congelar el contrato o lanzar Marineros: sin ticket, tus Marineros no pueden reportar. Para trabajo de otro dominio usa dependency_request.",
+      input: z.object({
+        id: z
+          .string()
+          .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)
+          .describe("Id del ticket nuevo"),
+        title: z.string().min(1),
+        body: z.string().min(1).describe("La tarea y sus criterios de aceptación"),
+        kind: z.enum(["ticket", "spike"]).default("ticket"),
+      }),
+      async execute(input, { agent, paseo }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          const result = await crew.createTicket(paseo, {
+            captainId: captain.id,
+            labels: [],
+            id: input.id,
+            title: input.title,
+            body: input.body,
+            kind: input.kind,
+            source: "capitan",
+            selfFiled: true,
+          });
+          return {
+            text: `Creé el ticket ${result.ticket.id}, asignado a ti. Úsalo en contract_freeze, en la etiqueta captains.ticket de tus Marineros y en ticket_update.`,
+          };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
       name: "rfc_submit",
       title: "Entregar RFC",
       description:
