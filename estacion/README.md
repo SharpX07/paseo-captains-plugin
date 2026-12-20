@@ -36,3 +36,19 @@ Las credenciales no entran en el rootfs.
 
 `VCPUS` y `MEM_MIB` fijan la VM (por defecto 4 y 8192). La red tap solo es visible desde esta
 máquina.
+
+## El PC como estación
+
+`pc-host.sh` convierte una máquina a la que esta VM llega por SSH en una estación:
+
+```bash
+captains/estacion/pc-host.sh pc 100.99.234.81 "SharpX07/harness-sandbox" 6
+```
+
+Instala la misma versión del CLI de Paseo que este daemon en `~/.local/share/captains/paseo-cli` y clona los repos en `~/captains-repos`. Levanta un daemon propio como servicio de usuario `captains-station`, con home `~/.paseo-captains`, escuchando solo en la IP de la tailnet. Por último lo registra aquí con `captains.station=true`. No toca el Paseo que el PC ya tenga.
+
+El PC usa sus propias sesiones de Claude Code y gh: no se copia ninguna credencial de esta VM. El script se detiene si falta alguna de las dos. La contraseña del daemon se guarda en `/var/harness/pc/<host>/password` y en `~/.paseo-captains/daemon.env` del PC, con modo 600, y viaja por stdin, nunca en la línea de comandos remota.
+
+systemd arranca con un PATH mínimo, así que el script escribe en `daemon.env` las carpetas de claude, gh, git y node. Sin eso el daemon reporta `Provider 'claude' is not available`.
+
+El alias `pc` está en `~/.ssh/config` con la clave `~/.ssh/captains_pc`. Su parte pública tiene que estar en `~/.ssh/authorized_keys` del PC, porque el PC solo acepta claves y no tiene Tailscale SSH activado.
