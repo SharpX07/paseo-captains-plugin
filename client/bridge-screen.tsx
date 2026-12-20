@@ -235,13 +235,25 @@ function NewTicket({ colors, data }: { colors: Colors; data: Overview }) {
   const create = useRpc(createTicketRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [captainId, setCaptainId] = useState(data.captains[0]?.id ?? "");
+  // Empty: the Práctico decides.
+  const [captainId, setCaptainId] = useState("");
+  const [labels, setLabels] = useState("");
   const [id, setId] = useState("");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const mutation = useMutation({
     mutationFn: () =>
-      create({ captainId, id, title, body, idempotencyKey: `manual-${id.trim()}` }),
+      create({
+        captainId: captainId || undefined,
+        labels: labels
+          .split(",")
+          .map((label) => label.trim())
+          .filter(Boolean),
+        id,
+        title,
+        body,
+        idempotencyKey: `manual-${id.trim()}`,
+      }),
     onSuccess: (result) => {
       toast.show(
         result.created ? `Ticket ${result.ticket.id} enviado` : "Ese ticket ya existía",
@@ -250,6 +262,7 @@ function NewTicket({ colors, data }: { colors: Colors; data: Overview }) {
       setId("");
       setTitle("");
       setBody("");
+      setLabels("");
       return queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
     },
     onError: (error) => toast.show(errorText(error), { variant: "error" }),
@@ -261,6 +274,12 @@ function NewTicket({ colors, data }: { colors: Colors; data: Overview }) {
     <Card colors={colors}>
       <Title colors={colors}>Nuevo ticket</Title>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <Button
+          colors={colors}
+          label="Que decida el Práctico"
+          primary={captainId === ""}
+          onPress={() => setCaptainId("")}
+        />
         {data.captains.map((captain) => (
           <Button
             key={captain.id}
@@ -274,11 +293,18 @@ function NewTicket({ colors, data }: { colors: Colors; data: Overview }) {
       <Field colors={colors} label="Id" value={id} onChangeText={setId} placeholder="ENG-412" />
       <Field colors={colors} label="Título" value={title} onChangeText={setTitle} />
       <Field colors={colors} label="Descripción" value={body} onChangeText={setBody} multiline />
+      <Field
+        colors={colors}
+        label="Etiquetas"
+        value={labels}
+        onChangeText={setLabels}
+        placeholder="Separadas por comas"
+      />
       <Button
         colors={colors}
-        label="Enviar al Capitán"
+        label={captainId ? "Enviar al Capitán" : "Enviar al Práctico"}
         primary
-        disabled={mutation.isPending || !captainId || !id.trim() || !title.trim()}
+        disabled={mutation.isPending || !id.trim() || !title.trim()}
         onPress={() => mutation.mutate()}
       />
     </Card>

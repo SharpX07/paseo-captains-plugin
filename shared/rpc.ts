@@ -93,7 +93,9 @@ export const createCaptainRpc = defineRpc({
 export const createTicketRpc = defineRpc({
   name: "captains.ticket.create",
   input: z.object({
-    captainId: slug,
+    // Without a Capitán, the Práctico routes the ticket.
+    captainId: slug.optional(),
+    labels: z.array(z.string().trim().min(1)).default([]),
     id: ticketId,
     title: z.string().trim().min(1),
     body: z.string().trim().default(""),

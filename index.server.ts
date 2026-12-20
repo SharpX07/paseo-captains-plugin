@@ -72,6 +72,9 @@ export default function contribute(server: PluginServerContext) {
     crew
       .retireExpiredAsks(paseo)
       .catch((error: unknown) => console.error("[captains] ask sweep failed", error));
+    crew
+      .retryTriage(paseo)
+      .catch((error: unknown) => console.error("[captains] triage retry failed", error));
   }, ASK_SWEEP_MS);
 
   return async () => {

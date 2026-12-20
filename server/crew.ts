@@ -8,6 +8,7 @@ import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin
 import type { CaptainsSettings } from "../shared/settings";
 import { commitFiles, seedFiles } from "./bitacora";
 import type { Started } from "./harness";
+import { type Route, routeByRules, routeWithPractico } from "./practico";
 import { captainPrompt, ticketMessage } from "./prompts";
 import { ensureProfiles, providerFor } from "./profiles";
 import type { Ask, AskKind, Captain, Marinero, MarineroStatus, State, Ticket } from "./state";
@@ -37,6 +38,7 @@ export interface CrewDeps {
 // the plugin entry calls `retireExpiredAsks` on its own schedule.
 export class Crew {
   private profilesFor: string | null = null;
+  private readonly triaging = new Set<string>();
 
   constructor(private readonly deps: CrewDeps) {}
 
@@ -134,7 +136,8 @@ export class Crew {
   async createTicket(
     paseo: PaseoApi,
     input: {
-      captainId: string;
+      captainId?: string;
+      labels: string[];
       id: string;
       title: string;
       body: string;
@@ -147,24 +150,99 @@ export class Crew {
       if (existing) return { ticket: existing, created: false };
     }
     if (state.ticket(input.id)) throw new CrewError(`Ya existe el ticket ${input.id}`);
-    const captain = state.captain(input.captainId);
-    if (!captain?.agentId) throw new CrewError(`No hay Capitán ${input.captainId} con agente`);
+    const captain = input.captainId ? state.captain(input.captainId) : null;
+    if (input.captainId && !captain?.agentId) {
+      throw new CrewError(`No hay Capitán ${input.captainId} con agente`);
+    }
     const ticket = state.insertTicket({
       id: input.id,
       source: "manual",
       title: input.title,
       body: input.body,
-      captainId: captain.id,
+      captainId: null,
       idempotencyKey: input.idempotencyKey ?? null,
     });
-    await paseo.agents.ref(captain.agentId).send(ticketMessage(ticket));
-    return { ticket, created: true };
+    if (captain) {
+      await this.assign(paseo, ticket, captain, "asignado a mano");
+    } else {
+      // Triage can take a minute when the Práctico agent runs; the RPC answers at once.
+      void this.triage(paseo, ticket, input.labels).catch((error: unknown) =>
+        console.error(`[captains] triage of ${ticket.id} failed`, error),
+      );
+    }
+    return { ticket: state.ticket(ticket.id)!, created: true };
+  }
+
+  // Tickets left in triage without a routing ask (a failed Práctico, a restart mid-triage) are
+  // routed again. Labels are not stored, so the retry routes on the text alone.
+  async retryTriage(paseo: PaseoApi) {
+    const state = await this.state();
+    for (const ticket of state.tickets()) {
+      if (ticket.status !== "triaje" || state.pendingAsk(ticket.id, "ruteo")) continue;
+      await this.triage(paseo, ticket, []);
+    }
+  }
+
+  private async triage(paseo: PaseoApi, ticket: Ticket, labels: string[]) {
+    if (this.triaging.has(ticket.id)) return;
+    this.triaging.add(ticket.id);
+    try {
+      await this.triageOnce(paseo, ticket, labels);
+    } finally {
+      this.triaging.delete(ticket.id);
+    }
+  }
+
+  private async triageOnce(paseo: PaseoApi, ticket: Ticket, labels: string[]) {
+    const state = await this.state();
+    const captains = state.captains().filter((captain) => captain.agentId);
+    let route = routeByRules(ticket, labels, captains);
+    if (!route) {
+      const layout = await this.layout();
+      route = await routeWithPractico({
+        paseo,
+        settings: await this.deps.settings(),
+        bitacora: layout.bitacora,
+        ticket,
+        labels,
+        captains,
+      }).catch(
+        (error: unknown): Route => ({
+          kind: "ask",
+          reason: `El Práctico falló: ${error instanceof Error ? error.message : String(error)}`,
+        }),
+      );
+    }
+    if (route.kind === "captain") {
+      const by = route.by === "rules" ? "reglas" : "Práctico";
+      await this.assign(paseo, ticket, route.captain, `${by}: ${route.reason}`);
+      return;
+    }
+    if (captains.length === 0) return;
+    await this.openAsk({
+      captain: null,
+      ticketId: ticket.id,
+      kind: "ruteo",
+      question: `¿Qué Capitán toma ${ticket.id}: ${ticket.title}?`,
+      context: route.reason,
+      options: captains.map((captain) => captain.id),
+      recommendation: null,
+      defaultOption: null,
+      urgent: false,
+      expiresInMinutes: null,
+    });
+  }
+
+  private async assign(paseo: PaseoApi, ticket: Ticket, captain: Captain, why: string) {
+    const state = await this.state();
+    state.assignTicket(ticket.id, captain.id, `Ruteado a ${captain.id} (${why}).`);
+    await paseo.agents.ref(captain.agentId!).send(ticketMessage(ticket));
   }
 
   // Buzón
 
   async openAsk(input: {
-    captain: Captain;
+    captain: Captain | null;
     ticketId: string | null;
     kind: AskKind;
     question: string;
@@ -181,7 +259,7 @@ export class Crew {
         ? null
         : new Date(Date.now() + input.expiresInMinutes * 60_000).toISOString();
     const ask = state.insertAsk({
-      captainId: input.captain.id,
+      captainId: input.captain?.id ?? null,
       ticketId: input.ticketId,
       kind: input.kind,
       question: input.question,
@@ -194,7 +272,7 @@ export class Crew {
     });
     await this.deps.notifications
       .send({
-        title: `${input.urgent ? "Urgente · " : ""}${input.captain.id} pregunta`,
+        title: `${input.urgent ? "Urgente · " : ""}${input.captain?.id ?? "El Práctico"} pregunta`,
         body: input.question,
         key: ask.id,
         open: { type: "screen", screenId: "status", params: { tab: "buzon" } },
@@ -262,6 +340,15 @@ export class Crew {
       );
       return merged;
     }
+    if (pending?.kind === "ruteo" && pending.status === "pendiente") {
+      const ticket = pending.ticketId ? state.ticket(pending.ticketId) : null;
+      const captain = state.captain(answer);
+      if (!ticket || !captain?.agentId) throw new CrewError(`No hay Capitán ${answer}`);
+      const routed = state.closeAsk(id, "respondida", answer);
+      if (!routed) throw new CrewError(`El ask ${id} ya estaba cerrado`);
+      await this.assign(paseo, ticket, captain, "lo decidió Miguel");
+      return routed;
+    }
     const ask = state.closeAsk(id, "respondida", answer);
     if (!ask) throw new CrewError(`El ask ${id} no existe o ya está cerrado`);
     await this.deliverAsk(paseo, ask, `[Buzón] Respuesta de Miguel a ${ask.id}: ${answer}`);
@@ -305,7 +392,7 @@ export class Crew {
     await mkdir(bodegaDir, { recursive: true });
     return state.insertMarinero({
       agentId: input.agentId,
-      captainId: input.captain.id,
+      captainId: input.captain?.id ?? null,
       ticketId: input.ticketId,
       title: input.title,
       bodegaDir,

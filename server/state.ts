@@ -91,6 +91,7 @@ export interface Captain {
 }
 
 export const TICKET_STATUSES = [
+  "triaje",
   "nuevo",
   "planificando",
   "ejecutando",
@@ -128,6 +129,7 @@ export const ASK_KINDS = [
   "irreversible",
   "presupuesto",
   "merge",
+  "ruteo",
   "otro",
 ] as const;
 export type AskKind = (typeof ASK_KINDS)[number];
@@ -324,14 +326,14 @@ export class State {
     source: string;
     title: string;
     body: string;
-    captainId: string;
+    captainId: string | null;
     idempotencyKey: string | null;
   }): Ticket {
     const at = now();
     this.db
       .prepare(
         `INSERT INTO tickets (id, source, title, body, captain_id, status, idempotency_key,
-          created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'nuevo', ?, ?, ?)`,
+          created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -339,6 +341,7 @@ export class State {
         input.title,
         input.body,
         input.captainId,
+        input.captainId ? "nuevo" : "triaje",
         input.idempotencyKey,
         at,
         at,
@@ -355,6 +358,14 @@ export class State {
     return (this.db.prepare("SELECT * FROM tickets ORDER BY created_at DESC").all() as Row[]).map(
       toTicket,
     );
+  }
+
+  assignTicket(id: string, captainId: string, summary: string): void {
+    this.db
+      .prepare(
+        "UPDATE tickets SET captain_id = ?, status = 'nuevo', summary = ?, updated_at = ? WHERE id = ?",
+      )
+      .run(captainId, summary, now(), id);
   }
 
   updateTicket(
