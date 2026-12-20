@@ -168,9 +168,7 @@ function AskCard({ colors, ask }: { colors: Colors; ask: AskView }) {
       </Muted>
       <Title colors={colors}>{ask.question}</Title>
       {ask.context ? <Text style={{ color: colors.foreground }}>{ask.context}</Text> : null}
-      {ask.recommendation ? (
-        <Muted colors={colors}>Recomienda: {ask.recommendation}</Muted>
-      ) : null}
+      {ask.recommendation ? <Muted colors={colors}>Recomienda: {ask.recommendation}</Muted> : null}
       {pending ? (
         <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -255,10 +253,9 @@ function NewTicket({ colors, data }: { colors: Colors; data: Overview }) {
         idempotencyKey: `manual-${id.trim()}`,
       }),
     onSuccess: (result) => {
-      toast.show(
-        result.created ? `Ticket ${result.ticket.id} enviado` : "Ese ticket ya existía",
-        { variant: result.created ? "success" : "info" },
-      );
+      toast.show(result.created ? `Ticket ${result.ticket.id} enviado` : "Ese ticket ya existía", {
+        variant: result.created ? "success" : "info",
+      });
       setId("");
       setTitle("");
       setBody("");
@@ -367,9 +364,27 @@ function NewCaptain({ colors }: { colors: Colors }) {
   return (
     <Card colors={colors}>
       <Title colors={colors}>Nuevo Capitán</Title>
-      <Field colors={colors} label="Nombre" value={id} onChangeText={setId} placeholder="capitan-pagos" />
-      <Field colors={colors} label="Dominio" value={domain} onChangeText={setDomain} placeholder="pagos" />
-      <Field colors={colors} label="Repo" value={repo} onChangeText={setRepo} placeholder="/ruta/al/repo" />
+      <Field
+        colors={colors}
+        label="Nombre"
+        value={id}
+        onChangeText={setId}
+        placeholder="capitan-pagos"
+      />
+      <Field
+        colors={colors}
+        label="Dominio"
+        value={domain}
+        onChangeText={setDomain}
+        placeholder="pagos"
+      />
+      <Field
+        colors={colors}
+        label="Repo"
+        value={repo}
+        onChangeText={setRepo}
+        placeholder="/ruta/al/repo"
+      />
       <Button
         colors={colors}
         label="Dar de alta"
@@ -462,7 +477,9 @@ export function BridgeScreen({ theme, layout, params }: PluginScreenProps) {
           <Button
             key={item.id}
             colors={colors}
-            label={item.id === "buzon" && pendingAsks > 0 ? `${item.label} (${pendingAsks})` : item.label}
+            label={
+              item.id === "buzon" && pendingAsks > 0 ? `${item.label} (${pendingAsks})` : item.label
+            }
             primary={item.id === tab}
             onPress={() => setTab(item.id)}
           />

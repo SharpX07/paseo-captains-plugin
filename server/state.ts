@@ -78,6 +78,9 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE marineros ADD COLUMN archived_at TEXT;
   `,
+  `
+  ALTER TABLE asks ADD COLUMN proposal_json TEXT;
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -151,6 +154,8 @@ export interface Ask {
   createdAt: string;
   answeredAt: string | null;
   expiresAt: string | null;
+  // A contract amendment waiting for approval: the body the harness freezes if Miguel approves.
+  proposal: unknown;
 }
 
 export type MarineroStatus = "trabajando" | "hecho" | "bloqueado" | "cambio_contrato";
@@ -234,6 +239,7 @@ function toAsk(row: Row): Ask {
     createdAt: str(row.created_at),
     answeredAt: strOrNull(row.answered_at),
     expiresAt: strOrNull(row.expires_at),
+    proposal: row.proposal_json ? JSON.parse(str(row.proposal_json)) : null,
   };
 }
 
@@ -375,7 +381,9 @@ export class State {
     const current = this.ticket(id);
     if (!current) return null;
     this.db
-      .prepare("UPDATE tickets SET status = ?, summary = ?, prs_json = ?, updated_at = ? WHERE id = ?")
+      .prepare(
+        "UPDATE tickets SET status = ?, summary = ?, prs_json = ?, updated_at = ? WHERE id = ?",
+      )
       .run(
         patch.status ?? current.status,
         patch.summary ?? current.summary,
@@ -399,13 +407,14 @@ export class State {
     defaultOption: string | null;
     urgent: boolean;
     expiresAt: string | null;
+    proposal?: unknown;
   }): Ask {
     const id = `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     this.db
       .prepare(
         `INSERT INTO asks (id, captain_id, ticket_id, kind, question, context, options_json,
-          recommendation, default_option, urgent, status, created_at, expires_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
+          recommendation, default_option, urgent, status, created_at, expires_at, proposal_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?, ?)`,
       )
       .run(
         id,
@@ -420,6 +429,7 @@ export class State {
         input.urgent ? 1 : 0,
         now(),
         input.expiresAt,
+        input.proposal === undefined ? null : JSON.stringify(input.proposal),
       );
     return this.ask(id)!;
   }

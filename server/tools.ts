@@ -1,9 +1,34 @@
 import { type AgentToolDefinition, defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
+import type { ContractBody } from "./contracts";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
 import { ASK_KINDS, TICKET_STATUSES } from "./state";
 
 const MESSAGES_IN_INSPECTION = 12;
+
+const contractFields = {
+  scope: z.object({
+    allow: z.array(z.string()).min(1).describe("Globs que el trabajo puede tocar"),
+    deny: z.array(z.string()).default([]).describe("Globs que no puede tocar"),
+  }),
+  interfaces: z.array(z.string()).default([]).describe("Firmas públicas que se crean o cambian"),
+  acceptance: z.array(z.string()).min(1).describe("Criterios de aceptación verificables"),
+  tests: z.array(z.string()).default([]).describe("Tests que deben existir y pasar"),
+};
+
+function bodyOf(input: {
+  scope: { allow: string[]; deny: string[] };
+  interfaces: string[];
+  acceptance: string[];
+  tests: string[];
+}): ContractBody {
+  return {
+    scope: input.scope,
+    interfaces: input.interfaces,
+    acceptance: input.acceptance,
+    tests: input.tests,
+  };
+}
 const MESSAGE_CHARS = 1500;
 
 function failure(error: unknown) {
@@ -37,7 +62,8 @@ async function inspectMarinero(crew: Crew, paseo: PaseoApi, captainId: string, a
     .slice(-MESSAGES_IN_INSPECTION)
     .map((item) => {
       const who = item.type === "user_message" ? "→" : "←";
-      const text = item.text.length > MESSAGE_CHARS ? `${item.text.slice(0, MESSAGE_CHARS)}…` : item.text;
+      const text =
+        item.text.length > MESSAGE_CHARS ? `${item.text.slice(0, MESSAGE_CHARS)}…` : item.text;
       return `${who} ${text}`;
     });
   return [
@@ -78,18 +104,8 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
       name: "contract_freeze",
       title: "Congelar contrato",
       description:
-        "Congela el contrato de un ticket como contracts/<ticket>/contract.vN.json. La v1 se congela libremente; una versión posterior necesita el id de un ask de tipo contrato respondido.",
-      input: z.object({
-        ticket: z.string().min(1),
-        scope: z.object({
-          allow: z.array(z.string()).min(1).describe("Globs que el trabajo puede tocar"),
-          deny: z.array(z.string()).default([]).describe("Globs que no puede tocar"),
-        }),
-        interfaces: z.array(z.string()).default([]).describe("Firmas públicas que se crean o cambian"),
-        acceptance: z.array(z.string()).min(1).describe("Criterios de aceptación verificables"),
-        tests: z.array(z.string()).default([]).describe("Tests que deben existir y pasar"),
-        approved_ask_id: z.string().optional(),
-      }),
+        "Congela la v1 del contrato de un ticket como contracts/<ticket>/contract.v1.json. Para cambiar un contrato congelado usa contract_propose.",
+      input: z.object({ ticket: z.string().min(1), ...contractFields }),
       async execute(input, { agent }) {
         try {
           const captain = await captainOf(crew, agent.id);
@@ -97,15 +113,38 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
           const result = await crew.freezeContract({
             captain,
             ticketId: input.ticket,
-            body: {
-              scope: input.scope,
-              interfaces: input.interfaces,
-              acceptance: input.acceptance,
-              tests: input.tests,
-            },
-            approvedAskId: input.approved_ask_id ?? null,
+            body: bodyOf(input),
+            amendment: null,
           });
           return { text: `Congelado ${result.relative} (v${result.version})` };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
+      name: "contract_propose",
+      title: "Proponer enmienda de contrato",
+      description:
+        "Propone la versión siguiente del contrato de un ticket. Pasa el contrato completo como quedaría. Miguel ve el diff en el Buzón; si aprueba, el harness congela exactamente esto y te avisa. Termina el turno después.",
+      input: z.object({
+        ticket: z.string().min(1),
+        reason: z.string().min(1).describe("Por qué el contrato vigente no alcanza, en español"),
+        ...contractFields,
+      }),
+      async execute(input, { agent }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          await requireOwnTicket(crew, captain.id, input.ticket);
+          const ask = await crew.proposeContract({
+            captain,
+            ticketId: input.ticket,
+            body: bodyOf(input),
+            reason: input.reason,
+          });
+          return {
+            text: `Enmienda en el Buzón (${ask.id}). Termina el turno; la respuesta te llegará.`,
+          };
         } catch (error) {
           return failure(error);
         }
@@ -119,8 +158,14 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
       input: z.object({
         ticket: z.string().optional(),
         kind: z.enum(ASK_KINDS),
-        question: z.string().min(1).describe("Pregunta en español, que se entienda sin más contexto"),
-        context: z.string().optional().describe("Lo mínimo para decidir: qué cambia y qué arriesga"),
+        question: z
+          .string()
+          .min(1)
+          .describe("Pregunta en español, que se entienda sin más contexto"),
+        context: z
+          .string()
+          .optional()
+          .describe("Lo mínimo para decidir: qué cambia y qué arriesga"),
         options: z.array(z.string().min(1)).min(2).max(5),
         recommendation: z.string().optional().describe("La opción que recomiendas y por qué"),
         default_option: z
@@ -149,7 +194,9 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
             urgent: input.urgent,
             expiresInMinutes: input.expires_in_minutes ?? null,
           });
-          return { text: `Pregunta ${ask.id} en el Buzón. Termina el turno; la respuesta te llegará.` };
+          return {
+            text: `Pregunta ${ask.id} en el Buzón. Termina el turno; la respuesta te llegará.`,
+          };
         } catch (error) {
           return failure(error);
         }
@@ -173,7 +220,8 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
     defineAgentTool({
       name: "ticket_update",
       title: "Actualizar ticket",
-      description: "Marca el estado de uno de tus tickets. Con pr_abierto pasa las URLs de los PRs.",
+      description:
+        "Marca el estado de uno de tus tickets. Con pr_abierto pasa las URLs de los PRs.",
       input: z.object({
         ticket: z.string().min(1),
         status: z.enum(TICKET_STATUSES),

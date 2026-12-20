@@ -2,7 +2,6 @@ import type { Overview } from "../shared/rpc";
 import { startOfToday } from "./capitania";
 import type { Crew, PaseoApi } from "./crew";
 
-
 export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
   const state = await crew.state();
   const settings = await crew.settings();

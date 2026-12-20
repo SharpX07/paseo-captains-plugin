@@ -61,7 +61,8 @@ function Check({
 export function SystemChecks({ colors }: { colors: Colors }) {
   const status = useStatus();
   const data = status.data;
-  if (status.error) return <Text style={{ color: colors.statusDanger }}>{String(status.error)}</Text>;
+  if (status.error)
+    return <Text style={{ color: colors.statusDanger }}>{String(status.error)}</Text>;
   if (!data) return <Text style={{ color: colors.foregroundMuted }}>Cargando…</Text>;
   return (
     <View style={{ gap: 12 }}>
