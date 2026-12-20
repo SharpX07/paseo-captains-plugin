@@ -1,0 +1,343 @@
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import type { CaptainsSettings } from "../shared/settings";
+import { commitFiles, seedFiles } from "./bitacora";
+import type { Started } from "./harness";
+import { captainPrompt, ticketMessage } from "./prompts";
+import { ensureProfiles, providerFor } from "./profiles";
+import type { Ask, AskKind, Captain, Marinero, MarineroStatus, State, Ticket } from "./state";
+
+export type PaseoApi = PluginHandlerContext["paseo"];
+type Notifications = PluginServerContext["notifications"];
+
+export class CrewError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CrewError";
+  }
+}
+
+export interface CrewDeps {
+  started: () => Promise<Started>;
+  settings: () => Promise<CaptainsSettings>;
+  notifications: Notifications;
+}
+
+// What the harness does on behalf of the RPCs, the hooks and the agent tools. It owns no timers;
+// the plugin entry calls `retireExpiredAsks` on its own schedule.
+export class Crew {
+  private profilesFor: string | null = null;
+
+  constructor(private readonly deps: CrewDeps) {}
+
+  async state(): Promise<State> {
+    const started = await this.deps.started();
+    if (!started.state) throw new CrewError(`El estado no está listo: ${started.errors.state}`);
+    return started.state;
+  }
+
+  async layout() {
+    return (await this.deps.started()).layout;
+  }
+
+  settings() {
+    return this.deps.settings();
+  }
+
+  // Patches the provider profiles once per settings value.
+  async ensureProfiles(paseo: PaseoApi) {
+    const settings = await this.deps.settings();
+    const key = JSON.stringify(settings.roles);
+    if (this.profilesFor === key) return;
+    await ensureProfiles(paseo, settings);
+    this.profilesFor = key;
+  }
+
+  // Captains
+
+  async createCaptain(paseo: PaseoApi, input: { id: string; domain: string; repo: string }) {
+    const state = await this.state();
+    if (state.captain(input.id)) throw new CrewError(`Ya existe el Capitán ${input.id}`);
+    const repo = path.resolve(input.repo);
+    if (!existsSync(path.join(repo, ".git"))) {
+      throw new CrewError(`${repo} no es un repo git`);
+    }
+    await this.ensureProfiles(paseo);
+    const layout = await this.layout();
+    await seedFiles(
+      layout.bitacora,
+      [
+        {
+          relative: `captains/${input.id}/plan.md`,
+          content: `# Plan de ${input.id}\n\nSin tickets en curso.\n`,
+        },
+        {
+          relative: `captains/${input.id}/rules.md`,
+          content: `# Reglas de ${input.id}\n\nReglas propias de este Capitán. Se agregan cuando falta una al corregir a un Marinero.\n`,
+        },
+        {
+          relative: `domains/${input.domain}/digest.md`,
+          content: `# Dominio ${input.domain}\n\nRepo: ${repo}\n\nResumen del dominio: módulos, interfaces públicas, dependencias y decisiones vigentes.\n`,
+        },
+      ],
+      `Bitácora: alta del Capitán ${input.id}`,
+    );
+    const captain = state.insertCaptain({ ...input, repo });
+    const settings = await this.deps.settings();
+    const agent = await paseo.agents.create({
+      config: { provider: providerFor(settings, "capitan") },
+      cwd: repo,
+      title: `Capitán ${input.id}`,
+      labels: { "captains.role": "capitan", "captains.captain": input.id },
+      metadata: { captains: { role: "capitan", captain: input.id } },
+    });
+    state.setCaptainAgent(captain.id, agent.id);
+    return state.captain(captain.id)!;
+  }
+
+  async captainPromptFor(captain: Captain) {
+    const layout = await this.layout();
+    const settings = await this.deps.settings();
+    return captainPrompt({
+      captain,
+      bitacora: layout.bitacora,
+      bodega: layout.bodega,
+      marineroModel: settings.roles.marinero.model,
+    });
+  }
+
+  // Tickets
+
+  async createTicket(
+    paseo: PaseoApi,
+    input: {
+      captainId: string;
+      id: string;
+      title: string;
+      body: string;
+      idempotencyKey?: string;
+    },
+  ): Promise<{ ticket: Ticket; created: boolean }> {
+    const state = await this.state();
+    if (input.idempotencyKey) {
+      const existing = state.ticketByIdempotencyKey(input.idempotencyKey);
+      if (existing) return { ticket: existing, created: false };
+    }
+    if (state.ticket(input.id)) throw new CrewError(`Ya existe el ticket ${input.id}`);
+    const captain = state.captain(input.captainId);
+    if (!captain?.agentId) throw new CrewError(`No hay Capitán ${input.captainId} con agente`);
+    const ticket = state.insertTicket({
+      id: input.id,
+      source: "manual",
+      title: input.title,
+      body: input.body,
+      captainId: captain.id,
+      idempotencyKey: input.idempotencyKey ?? null,
+    });
+    await paseo.agents.ref(captain.agentId).send(ticketMessage(ticket));
+    return { ticket, created: true };
+  }
+
+  // Buzón
+
+  async openAsk(input: {
+    captain: Captain;
+    ticketId: string | null;
+    kind: AskKind;
+    question: string;
+    context: string | null;
+    options: string[];
+    recommendation: string | null;
+    defaultOption: string | null;
+    urgent: boolean;
+    expiresInMinutes: number | null;
+  }): Promise<Ask> {
+    const state = await this.state();
+    const expiresAt =
+      input.expiresInMinutes === null
+        ? null
+        : new Date(Date.now() + input.expiresInMinutes * 60_000).toISOString();
+    const ask = state.insertAsk({
+      captainId: input.captain.id,
+      ticketId: input.ticketId,
+      kind: input.kind,
+      question: input.question,
+      context: input.context,
+      options: input.options,
+      recommendation: input.recommendation,
+      defaultOption: input.defaultOption,
+      urgent: input.urgent,
+      expiresAt,
+    });
+    await this.deps.notifications
+      .send({
+        title: `${input.urgent ? "Urgente · " : ""}${input.captain.id} pregunta`,
+        body: input.question,
+        key: ask.id,
+        open: { type: "screen", screenId: "status", params: { tab: "buzon" } },
+      })
+      .catch((error: unknown) => console.error("[captains] notification failed", error));
+    return ask;
+  }
+
+  async answerAsk(paseo: PaseoApi, id: string, answer: string): Promise<Ask> {
+    const state = await this.state();
+    const ask = state.closeAsk(id, "respondida", answer);
+    if (!ask) throw new CrewError(`El ask ${id} no existe o ya está cerrado`);
+    await this.deliverAsk(paseo, ask, `[Buzón] Respuesta de Miguel a ${ask.id}: ${answer}`);
+    return ask;
+  }
+
+  async retireExpiredAsks(paseo: PaseoApi) {
+    const state = await this.state();
+    for (const expired of state.expiredAsks(new Date().toISOString())) {
+      const ask = state.closeAsk(expired.id, "retirada", expired.defaultOption);
+      if (!ask) continue;
+      const outcome = ask.defaultOption
+        ? `se aplica la opción por defecto: ${ask.defaultOption}`
+        : "sigue sin respuesta; decide con tu recomendación si es reversible, o vuelve a preguntar";
+      await this.deliverAsk(paseo, ask, `[Buzón] ${ask.id} venció sin respuesta; ${outcome}.`);
+    }
+  }
+
+  private async deliverAsk(paseo: PaseoApi, ask: Ask, text: string) {
+    const state = await this.state();
+    const captain = ask.captainId ? state.captain(ask.captainId) : null;
+    if (!captain?.agentId) return;
+    const question = `Pregunta: ${ask.question}`;
+    await paseo.agents.ref(captain.agentId).send(`${text}\n${question}`);
+  }
+
+  // Marineros
+
+  async enlistMarinero(input: {
+    agentId: string;
+    captain: Captain;
+    ticketId: string | null;
+    title: string | null;
+  }): Promise<Marinero> {
+    const state = await this.state();
+    const existing = state.marinero(input.agentId);
+    if (existing) return existing;
+    const layout = await this.layout();
+    const run = input.ticketId ?? "sin-ticket";
+    const bodegaDir = path.join(layout.bodega, run, input.agentId);
+    await mkdir(bodegaDir, { recursive: true });
+    return state.insertMarinero({
+      agentId: input.agentId,
+      captainId: input.captain.id,
+      ticketId: input.ticketId,
+      title: input.title,
+      bodegaDir,
+    });
+  }
+
+  async report(input: {
+    marinero: Marinero;
+    status: MarineroStatus;
+    summary: string;
+    branch: string | null;
+    evidence: string[];
+  }) {
+    const missing = input.evidence.filter((item) => !existsSync(item));
+    if (missing.length > 0) {
+      throw new CrewError(
+        `Esta evidencia no existe: ${missing.join(", ")}. Guárdala primero en ${input.marinero.bodegaDir}.`,
+      );
+    }
+    const state = await this.state();
+    state.updateMarinero(input.marinero.agentId, {
+      status: input.status,
+      summary: input.summary,
+      branch: input.branch ?? undefined,
+      evidence: input.evidence,
+    });
+    await writeFile(
+      path.join(input.marinero.bodegaDir, "report.json"),
+      `${JSON.stringify(
+        {
+          status: input.status,
+          summary: input.summary,
+          branch: input.branch,
+          evidence: input.evidence,
+          at: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  }
+
+  // Bitácora
+
+  async writeCaptainFile(captain: Captain, file: "plan" | "rules" | "digest", content: string) {
+    const layout = await this.layout();
+    const relative =
+      file === "digest"
+        ? `domains/${captain.domain}/digest.md`
+        : `captains/${captain.id}/${file}.md`;
+    const head = await commitFiles(
+      layout.bitacora,
+      [{ relative, content: content.endsWith("\n") ? content : `${content}\n` }],
+      `${captain.id}: actualiza ${relative}`,
+    );
+    return { relative, head };
+  }
+
+  async freezeContract(input: {
+    captain: Captain;
+    ticketId: string;
+    body: Record<string, unknown>;
+    approvedAskId: string | null;
+  }) {
+    const layout = await this.layout();
+    const state = await this.state();
+    const dir = path.join(layout.bitacora, "contracts", input.ticketId);
+    let version = 1;
+    while (existsSync(path.join(dir, `contract.v${version}.json`))) version += 1;
+    if (version > 1) {
+      const ask = input.approvedAskId ? state.ask(input.approvedAskId) : null;
+      if (!ask || ask.status !== "respondida" || ask.ticketId !== input.ticketId) {
+        throw new CrewError(
+          `El contrato v${version - 1} de ${input.ticketId} ya está congelado. Una versión nueva necesita un ask de tipo contrato, de este ticket, respondido por Miguel: pasa su id en approved_ask_id.`,
+        );
+      }
+    }
+    const contract = {
+      ticket: input.ticketId,
+      version,
+      captain: input.captain.id,
+      ...input.body,
+      amendments: version > 1 ? [{ from: version - 1, ask: input.approvedAskId }] : [],
+    };
+    const relative = `contracts/${input.ticketId}/contract.v${version}.json`;
+    const head = await commitFiles(
+      layout.bitacora,
+      [{ relative, content: `${JSON.stringify(contract, null, 2)}\n` }],
+      `${input.captain.id}: congela ${relative}`,
+    );
+    return { relative, version, head };
+  }
+
+  // Usage
+
+  async recordTurn(paseo: PaseoApi, agentId: string) {
+    const state = await this.state();
+    const captain = state.captainByAgent(agentId);
+    const marinero = captain ? null : state.marinero(agentId);
+    if (!captain && !marinero) return;
+    const ref = paseo.agents.ref(agentId);
+    await ref.refresh();
+    const usage = ref.lastUsage;
+    state.recordTurn({
+      agentId,
+      role: captain ? "capitan" : "marinero",
+      captainId: captain?.id ?? marinero?.captainId ?? null,
+      inputTokens: (usage?.inputTokens ?? 0) + (usage?.cachedInputTokens ?? 0),
+      outputTokens: usage?.outputTokens ?? 0,
+      totalCostUsd: usage?.totalCostUsd ?? null,
+    });
+  }
+}

@@ -1,19 +1,24 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { Crew, type PaseoApi } from "./server/crew";
 import { start, status } from "./server/harness";
+import { registerHooks } from "./server/hooks";
+import { overview } from "./server/overview";
+import { answerAskRpc, createCaptainRpc, createTicketRpc, overviewRpc } from "./shared/rpc";
 import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
 
+const ASK_SWEEP_MS = 60_000;
+
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(captainsSettings);
+  const defaults = captainsSettings.schema.parse({});
 
-  let current = settings.read().then((read) => {
-    const root =
-      read.status === "ready" ? read.values.root : captainsSettings.schema.parse({}).root;
-    return start(root);
-  });
+  let values = settings.read().then((read) => (read.status === "ready" ? read.values : defaults));
+  let current = values.then((read) => start(read.root));
 
   const unsubscribe = settings.subscribe((next) => {
     if (next.status !== "ready") return;
+    values = Promise.resolve(next.values);
     current = current.then(async (previous) => {
       if (previous.layout.root === next.values.root) return previous;
       previous.state?.close();
@@ -26,9 +31,49 @@ export default function contribute(server: PluginServerContext) {
     (error) => console.error("[captains] start failed", error),
   );
 
+  const crew = new Crew({
+    started: () => current,
+    settings: () => values,
+    notifications: server.notifications,
+  });
+
+  // The SDK reaches the plugin only through handler and hook contexts. The ask sweep runs on a
+  // timer, so it uses the last one seen.
+  let paseo: PaseoApi | null = null;
+  const remember = (next: PaseoApi) => {
+    paseo = next;
+  };
+
+  const removeHooks = registerHooks(server, crew, remember);
+
   server.handle(statusRpc, async () => status(await current));
+  server.handle(overviewRpc, async (_input, context) => {
+    remember(context.paseo);
+    return overview(crew, context.paseo);
+  });
+  server.handle(createCaptainRpc, async (input, context) => {
+    remember(context.paseo);
+    return crew.createCaptain(context.paseo, input);
+  });
+  server.handle(createTicketRpc, async (input, context) => {
+    remember(context.paseo);
+    return crew.createTicket(context.paseo, input);
+  });
+  server.handle(answerAskRpc, async (input, context) => {
+    remember(context.paseo);
+    return crew.answerAsk(context.paseo, input.id, input.answer);
+  });
+
+  const sweep = setInterval(() => {
+    if (!paseo) return;
+    crew
+      .retireExpiredAsks(paseo)
+      .catch((error: unknown) => console.error("[captains] ask sweep failed", error));
+  }, ASK_SWEEP_MS);
 
   return async () => {
+    clearInterval(sweep);
+    removeHooks();
     unsubscribe();
     (await current).state?.close();
   };

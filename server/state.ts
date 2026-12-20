@@ -45,9 +45,207 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX usage_by_day ON usage(at);
   `,
+  `
+  ALTER TABLE tickets ADD COLUMN body TEXT NOT NULL DEFAULT '';
+  ALTER TABLE tickets ADD COLUMN summary TEXT;
+  ALTER TABLE tickets ADD COLUMN prs_json TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE tickets ADD COLUMN idempotency_key TEXT;
+  CREATE UNIQUE INDEX tickets_by_idempotency ON tickets(idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+  ALTER TABLE asks ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE asks ADD COLUMN recommendation TEXT;
+  ALTER TABLE asks ADD COLUMN default_option TEXT;
+  ALTER TABLE asks ADD COLUMN expires_at TEXT;
+  ALTER TABLE asks ADD COLUMN context TEXT;
+  CREATE TABLE marineros (
+    agent_id TEXT PRIMARY KEY,
+    captain_id TEXT NOT NULL REFERENCES captains(id),
+    ticket_id TEXT,
+    title TEXT,
+    bodega_dir TEXT NOT NULL,
+    status TEXT NOT NULL,
+    summary TEXT,
+    branch TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE cost_cursor (
+    agent_id TEXT PRIMARY KEY,
+    total_cost_usd REAL NOT NULL
+  );
+  `,
 ];
 
-const TABLES = ["captains", "tickets", "asks", "usage"] as const;
+const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
+
+export interface Captain {
+  id: string;
+  domain: string;
+  repo: string;
+  agentId: string | null;
+  createdAt: string;
+}
+
+export const TICKET_STATUSES = [
+  "nuevo",
+  "planificando",
+  "ejecutando",
+  "verificando",
+  "pr_abierto",
+  "bloqueado",
+  "hecho",
+  "descartado",
+] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+export interface Pr {
+  url: string;
+  title?: string;
+}
+
+export interface Ticket {
+  id: string;
+  source: string;
+  title: string;
+  body: string;
+  captainId: string | null;
+  status: TicketStatus;
+  summary: string | null;
+  prs: Pr[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const ASK_KINDS = [
+  "contrato",
+  "esquema_db",
+  "dependencia_externa",
+  "decision_producto",
+  "irreversible",
+  "presupuesto",
+  "otro",
+] as const;
+export type AskKind = (typeof ASK_KINDS)[number];
+export type AskStatus = "pendiente" | "respondida" | "retirada";
+
+export interface Ask {
+  id: string;
+  captainId: string | null;
+  ticketId: string | null;
+  kind: AskKind;
+  question: string;
+  context: string | null;
+  options: string[];
+  recommendation: string | null;
+  defaultOption: string | null;
+  urgent: boolean;
+  status: AskStatus;
+  answer: string | null;
+  createdAt: string;
+  answeredAt: string | null;
+  expiresAt: string | null;
+}
+
+export type MarineroStatus = "trabajando" | "hecho" | "bloqueado" | "cambio_contrato";
+
+export interface Marinero {
+  agentId: string;
+  captainId: string;
+  ticketId: string | null;
+  title: string | null;
+  bodegaDir: string;
+  status: MarineroStatus;
+  summary: string | null;
+  branch: string | null;
+  evidence: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UsageTotals {
+  captainId: string | null;
+  role: string;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+type Row = Record<string, unknown>;
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function str(value: unknown): string {
+  return String(value);
+}
+
+function strOrNull(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+
+function toCaptain(row: Row): Captain {
+  return {
+    id: str(row.id),
+    domain: str(row.domain),
+    repo: str(row.repo),
+    agentId: strOrNull(row.agent_id),
+    createdAt: str(row.created_at),
+  };
+}
+
+function toTicket(row: Row): Ticket {
+  return {
+    id: str(row.id),
+    source: str(row.source),
+    title: str(row.title),
+    body: str(row.body),
+    captainId: strOrNull(row.captain_id),
+    status: str(row.status) as TicketStatus,
+    summary: strOrNull(row.summary),
+    prs: JSON.parse(str(row.prs_json)) as Pr[],
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
+
+function toAsk(row: Row): Ask {
+  return {
+    id: str(row.id),
+    captainId: strOrNull(row.captain_id),
+    ticketId: strOrNull(row.ticket_id),
+    kind: str(row.kind) as AskKind,
+    question: str(row.question),
+    context: strOrNull(row.context),
+    options: JSON.parse(str(row.options_json)) as string[],
+    recommendation: strOrNull(row.recommendation),
+    defaultOption: strOrNull(row.default_option),
+    urgent: Number(row.urgent) === 1,
+    status: str(row.status) as AskStatus,
+    answer: strOrNull(row.answer),
+    createdAt: str(row.created_at),
+    answeredAt: strOrNull(row.answered_at),
+    expiresAt: strOrNull(row.expires_at),
+  };
+}
+
+function toMarinero(row: Row): Marinero {
+  return {
+    agentId: str(row.agent_id),
+    captainId: str(row.captain_id),
+    ticketId: strOrNull(row.ticket_id),
+    title: strOrNull(row.title),
+    bodegaDir: str(row.bodega_dir),
+    status: str(row.status) as MarineroStatus,
+    summary: strOrNull(row.summary),
+    branch: strOrNull(row.branch),
+    evidence: JSON.parse(str(row.evidence_json)) as string[],
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
 
 export class State {
   private readonly db: DatabaseSync;
@@ -75,6 +273,291 @@ export class State {
 
   close(): void {
     this.db.close();
+  }
+
+  // Captains
+
+  insertCaptain(input: { id: string; domain: string; repo: string }): Captain {
+    this.db
+      .prepare("INSERT INTO captains (id, domain, repo, created_at) VALUES (?, ?, ?, ?)")
+      .run(input.id, input.domain, input.repo, now());
+    return this.captain(input.id)!;
+  }
+
+  setCaptainAgent(id: string, agentId: string): void {
+    this.db.prepare("UPDATE captains SET agent_id = ? WHERE id = ?").run(agentId, id);
+  }
+
+  captain(id: string): Captain | null {
+    const row = this.db.prepare("SELECT * FROM captains WHERE id = ?").get(id) as Row | undefined;
+    return row ? toCaptain(row) : null;
+  }
+
+  captainByAgent(agentId: string): Captain | null {
+    const row = this.db.prepare("SELECT * FROM captains WHERE agent_id = ?").get(agentId) as
+      | Row
+      | undefined;
+    return row ? toCaptain(row) : null;
+  }
+
+  captains(): Captain[] {
+    return (this.db.prepare("SELECT * FROM captains ORDER BY created_at").all() as Row[]).map(
+      toCaptain,
+    );
+  }
+
+  // Tickets
+
+  ticketByIdempotencyKey(key: string): Ticket | null {
+    const row = this.db.prepare("SELECT * FROM tickets WHERE idempotency_key = ?").get(key) as
+      | Row
+      | undefined;
+    return row ? toTicket(row) : null;
+  }
+
+  insertTicket(input: {
+    id: string;
+    source: string;
+    title: string;
+    body: string;
+    captainId: string;
+    idempotencyKey: string | null;
+  }): Ticket {
+    const at = now();
+    this.db
+      .prepare(
+        `INSERT INTO tickets (id, source, title, body, captain_id, status, idempotency_key,
+          created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'nuevo', ?, ?, ?)`,
+      )
+      .run(
+        input.id,
+        input.source,
+        input.title,
+        input.body,
+        input.captainId,
+        input.idempotencyKey,
+        at,
+        at,
+      );
+    return this.ticket(input.id)!;
+  }
+
+  ticket(id: string): Ticket | null {
+    const row = this.db.prepare("SELECT * FROM tickets WHERE id = ?").get(id) as Row | undefined;
+    return row ? toTicket(row) : null;
+  }
+
+  tickets(): Ticket[] {
+    return (this.db.prepare("SELECT * FROM tickets ORDER BY created_at DESC").all() as Row[]).map(
+      toTicket,
+    );
+  }
+
+  updateTicket(
+    id: string,
+    patch: { status?: TicketStatus; summary?: string; prs?: Pr[] },
+  ): Ticket | null {
+    const current = this.ticket(id);
+    if (!current) return null;
+    this.db
+      .prepare("UPDATE tickets SET status = ?, summary = ?, prs_json = ?, updated_at = ? WHERE id = ?")
+      .run(
+        patch.status ?? current.status,
+        patch.summary ?? current.summary,
+        JSON.stringify(patch.prs ?? current.prs),
+        now(),
+        id,
+      );
+    return this.ticket(id);
+  }
+
+  // Asks (Buzón)
+
+  insertAsk(input: {
+    captainId: string | null;
+    ticketId: string | null;
+    kind: AskKind;
+    question: string;
+    context: string | null;
+    options: string[];
+    recommendation: string | null;
+    defaultOption: string | null;
+    urgent: boolean;
+    expiresAt: string | null;
+  }): Ask {
+    const id = `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    this.db
+      .prepare(
+        `INSERT INTO asks (id, captain_id, ticket_id, kind, question, context, options_json,
+          recommendation, default_option, urgent, status, created_at, expires_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
+      )
+      .run(
+        id,
+        input.captainId,
+        input.ticketId,
+        input.kind,
+        input.question,
+        input.context,
+        JSON.stringify(input.options),
+        input.recommendation,
+        input.defaultOption,
+        input.urgent ? 1 : 0,
+        now(),
+        input.expiresAt,
+      );
+    return this.ask(id)!;
+  }
+
+  ask(id: string): Ask | null {
+    const row = this.db.prepare("SELECT * FROM asks WHERE id = ?").get(id) as Row | undefined;
+    return row ? toAsk(row) : null;
+  }
+
+  asks(status?: AskStatus): Ask[] {
+    const rows = status
+      ? this.db.prepare("SELECT * FROM asks WHERE status = ? ORDER BY created_at DESC").all(status)
+      : this.db.prepare("SELECT * FROM asks ORDER BY created_at DESC LIMIT 200").all();
+    return (rows as Row[]).map(toAsk);
+  }
+
+  // Closes a pending ask. Returns null when it was already closed, so two answers cannot race.
+  closeAsk(id: string, status: Exclude<AskStatus, "pendiente">, answer: string | null): Ask | null {
+    const result = this.db
+      .prepare(
+        "UPDATE asks SET status = ?, answer = ?, answered_at = ? WHERE id = ? AND status = 'pendiente'",
+      )
+      .run(status, answer, now(), id);
+    return result.changes === 1 ? this.ask(id) : null;
+  }
+
+  expiredAsks(at: string): Ask[] {
+    return (
+      this.db
+        .prepare(
+          "SELECT * FROM asks WHERE status = 'pendiente' AND expires_at IS NOT NULL AND expires_at <= ?",
+        )
+        .all(at) as Row[]
+    ).map(toAsk);
+  }
+
+  // Marineros
+
+  insertMarinero(input: {
+    agentId: string;
+    captainId: string;
+    ticketId: string | null;
+    title: string | null;
+    bodegaDir: string;
+  }): Marinero {
+    const at = now();
+    this.db
+      .prepare(
+        `INSERT INTO marineros (agent_id, captain_id, ticket_id, title, bodega_dir, status,
+          created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'trabajando', ?, ?)
+          ON CONFLICT(agent_id) DO NOTHING`,
+      )
+      .run(input.agentId, input.captainId, input.ticketId, input.title, input.bodegaDir, at, at);
+    return this.marinero(input.agentId)!;
+  }
+
+  marinero(agentId: string): Marinero | null {
+    const row = this.db.prepare("SELECT * FROM marineros WHERE agent_id = ?").get(agentId) as
+      | Row
+      | undefined;
+    return row ? toMarinero(row) : null;
+  }
+
+  marineros(captainId?: string): Marinero[] {
+    const rows = captainId
+      ? this.db
+          .prepare("SELECT * FROM marineros WHERE captain_id = ? ORDER BY created_at DESC")
+          .all(captainId)
+      : this.db.prepare("SELECT * FROM marineros ORDER BY created_at DESC LIMIT 200").all();
+    return (rows as Row[]).map(toMarinero);
+  }
+
+  updateMarinero(
+    agentId: string,
+    patch: { status: MarineroStatus; summary?: string; branch?: string; evidence?: string[] },
+  ): void {
+    const current = this.marinero(agentId);
+    if (!current) return;
+    this.db
+      .prepare(
+        "UPDATE marineros SET status = ?, summary = ?, branch = ?, evidence_json = ?, updated_at = ? WHERE agent_id = ?",
+      )
+      .run(
+        patch.status,
+        patch.summary ?? current.summary,
+        patch.branch ?? current.branch,
+        JSON.stringify(patch.evidence ?? current.evidence),
+        now(),
+        agentId,
+      );
+  }
+
+  // Usage
+
+  // Records one finished turn. Claude reports cost as a running total for the provider process,
+  // so the turn's cost is the difference from the last total seen; a smaller total means the
+  // process restarted and the whole value belongs to this turn.
+  recordTurn(input: {
+    agentId: string;
+    role: string;
+    captainId: string | null;
+    inputTokens: number;
+    outputTokens: number;
+    totalCostUsd: number | null;
+  }): number {
+    let cost = 0;
+    if (input.totalCostUsd !== null) {
+      const row = this.db
+        .prepare("SELECT total_cost_usd FROM cost_cursor WHERE agent_id = ?")
+        .get(input.agentId) as { total_cost_usd: number } | undefined;
+      const previous = row?.total_cost_usd ?? 0;
+      cost = input.totalCostUsd >= previous ? input.totalCostUsd - previous : input.totalCostUsd;
+      this.db
+        .prepare(
+          `INSERT INTO cost_cursor (agent_id, total_cost_usd) VALUES (?, ?)
+            ON CONFLICT(agent_id) DO UPDATE SET total_cost_usd = excluded.total_cost_usd`,
+        )
+        .run(input.agentId, input.totalCostUsd);
+    }
+    this.db
+      .prepare(
+        `INSERT INTO usage (agent_id, role, captain_id, at, input_tokens, output_tokens, cost_usd)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.agentId,
+        input.role,
+        input.captainId,
+        now(),
+        input.inputTokens,
+        input.outputTokens,
+        cost,
+      );
+    return cost;
+  }
+
+  // Totals per captain and role since `since` (an ISO timestamp).
+  usageSince(since: string): UsageTotals[] {
+    const rows = this.db
+      .prepare(
+        `SELECT captain_id, role, COUNT(*) AS turns, SUM(input_tokens) AS input_tokens,
+          SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost_usd
+          FROM usage WHERE at >= ? GROUP BY captain_id, role`,
+      )
+      .all(since) as Row[];
+    return rows.map((row) => ({
+      captainId: strOrNull(row.captain_id),
+      role: str(row.role),
+      turns: Number(row.turns),
+      inputTokens: Number(row.input_tokens ?? 0),
+      outputTokens: Number(row.output_tokens ?? 0),
+      costUsd: Number(row.cost_usd ?? 0),
+    }));
   }
 
   private migrate(): void {

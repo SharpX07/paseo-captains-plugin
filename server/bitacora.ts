@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -54,5 +54,62 @@ export async function bitacoraHead(dir: string): Promise<string | null> {
     return await git(dir, ["log", "-1", "--format=%h %s"]);
   } catch {
     return null;
+  }
+}
+
+// Git commits in one repo must not overlap, so every write goes through this queue.
+let queue: Promise<unknown> = Promise.resolve();
+
+function serialized<T>(work: () => Promise<T>): Promise<T> {
+  const next = queue.then(work, work);
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+export interface BitacoraFile {
+  // Path inside the Bitácora, such as `captains/capitan-pagos/plan.md`.
+  relative: string;
+  content: string;
+}
+
+// Writes the files and commits them as one change. Returns the new HEAD, or the current HEAD when
+// nothing changed.
+export function commitFiles(
+  dir: string,
+  files: BitacoraFile[],
+  message: string,
+): Promise<string | null> {
+  return serialized(async () => {
+    for (const file of files) {
+      const target = resolveInside(dir, file.relative);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, file.content);
+    }
+    await git(dir, ["add", "--", ...files.map((file) => file.relative)]);
+    const staged = await git(dir, ["diff", "--cached", "--name-only"]);
+    if (staged) await git(dir, ["commit", "-m", message]);
+    return bitacoraHead(dir);
+  });
+}
+
+// Writes the files only if none of them exists yet; an existing file is left as it is.
+export async function seedFiles(dir: string, files: BitacoraFile[], message: string) {
+  const missing = files.filter((file) => !existsSync(resolveInside(dir, file.relative)));
+  if (missing.length > 0) await commitFiles(dir, missing, message);
+}
+
+export function resolveInside(dir: string, relative: string): string {
+  const target = path.resolve(dir, relative);
+  if (target !== dir && !target.startsWith(dir + path.sep)) {
+    throw new Error(`${relative} queda fuera de la Bitácora`);
+  }
+  return target;
+}
+
+export async function listDir(dir: string, relative: string): Promise<string[]> {
+  try {
+    return await readdir(resolveInside(dir, relative));
+  } catch {
+    return [];
   }
 }

@@ -1,0 +1,245 @@
+import { type AgentToolDefinition, defineAgentTool } from "@getpaseo/plugin/server";
+import { z } from "zod";
+import { type Crew, CrewError, type PaseoApi } from "./crew";
+import { ASK_KINDS, TICKET_STATUSES } from "./state";
+
+const MESSAGES_IN_INSPECTION = 12;
+const MESSAGE_CHARS = 1500;
+
+function failure(error: unknown) {
+  return { isError: true, text: error instanceof Error ? error.message : String(error) };
+}
+
+async function captainOf(crew: Crew, agentId: string) {
+  const captain = (await crew.state()).captainByAgent(agentId);
+  if (!captain) throw new CrewError("Esta herramienta es solo para Capitanes");
+  return captain;
+}
+
+async function requireOwnTicket(crew: Crew, captainId: string, ticketId: string) {
+  const ticket = (await crew.state()).ticket(ticketId);
+  if (!ticket) throw new CrewError(`No existe el ticket ${ticketId}`);
+  if (ticket.captainId !== captainId) throw new CrewError(`El ticket ${ticketId} no es tuyo`);
+  return ticket;
+}
+
+// Header, the last messages and the Bodega paths: enough to judge a Marinero without reading its
+// whole history into the Capitán's context.
+async function inspectMarinero(crew: Crew, paseo: PaseoApi, captainId: string, agentId: string) {
+  const marinero = (await crew.state()).marinero(agentId);
+  if (!marinero) throw new CrewError(`${agentId} no es un Marinero del harness`);
+  if (marinero.captainId !== captainId) throw new CrewError(`${agentId} no es tu Marinero`);
+  const ref = paseo.agents.ref(agentId);
+  const page = await ref.timeline.refetch({ direction: "tail", limit: 80 });
+  const messages = page.entries
+    .map((entry) => entry.item)
+    .filter((item) => item.type === "user_message" || item.type === "assistant_message")
+    .slice(-MESSAGES_IN_INSPECTION)
+    .map((item) => {
+      const who = item.type === "user_message" ? "→" : "←";
+      const text = item.text.length > MESSAGE_CHARS ? `${item.text.slice(0, MESSAGE_CHARS)}…` : item.text;
+      return `${who} ${text}`;
+    });
+  return [
+    `Marinero ${marinero.agentId} · ${marinero.title ?? "sin título"}`,
+    `Ticket: ${marinero.ticketId ?? "ninguno"} · estado del harness: ${marinero.status} · agente: ${ref.status ?? "desconocido"}`,
+    `Rama: ${marinero.branch ?? "sin reportar"}`,
+    `Resumen: ${marinero.summary ?? "sin reporte"}`,
+    `Bodega: ${marinero.bodegaDir}`,
+    `Evidencia: ${marinero.evidence.length > 0 ? marinero.evidence.join(", ") : "ninguna"}`,
+    "",
+    `Últimos ${messages.length} mensajes:`,
+    ...messages,
+  ].join("\n");
+}
+
+export function captainTools(crew: Crew): AgentToolDefinition[] {
+  return [
+    defineAgentTool({
+      name: "bitacora_write",
+      title: "Escribir en la Bitácora",
+      description:
+        "Reemplaza tu plan.md, tu rules.md o el digest.md de tu dominio en la Bitácora y lo commitea. Pasa el archivo completo.",
+      input: z.object({
+        file: z.enum(["plan", "rules", "digest"]),
+        content: z.string().min(1).describe("Contenido completo del archivo, en Markdown"),
+      }),
+      async execute({ file, content }, { agent }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          const result = await crew.writeCaptainFile(captain, file, content);
+          return { text: `Guardado ${result.relative} (${result.head ?? "sin cambios"})` };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
+      name: "contract_freeze",
+      title: "Congelar contrato",
+      description:
+        "Congela el contrato de un ticket como contracts/<ticket>/contract.vN.json. La v1 se congela libremente; una versión posterior necesita el id de un ask de tipo contrato respondido.",
+      input: z.object({
+        ticket: z.string().min(1),
+        scope: z.object({
+          allow: z.array(z.string()).min(1).describe("Globs que el trabajo puede tocar"),
+          deny: z.array(z.string()).default([]).describe("Globs que no puede tocar"),
+        }),
+        interfaces: z.array(z.string()).default([]).describe("Firmas públicas que se crean o cambian"),
+        acceptance: z.array(z.string()).min(1).describe("Criterios de aceptación verificables"),
+        tests: z.array(z.string()).default([]).describe("Tests que deben existir y pasar"),
+        approved_ask_id: z.string().optional(),
+      }),
+      async execute(input, { agent }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          await requireOwnTicket(crew, captain.id, input.ticket);
+          const result = await crew.freezeContract({
+            captain,
+            ticketId: input.ticket,
+            body: {
+              scope: input.scope,
+              interfaces: input.interfaces,
+              acceptance: input.acceptance,
+              tests: input.tests,
+            },
+            approvedAskId: input.approved_ask_id ?? null,
+          });
+          return { text: `Congelado ${result.relative} (v${result.version})` };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
+      name: "ask_human",
+      title: "Preguntar a Miguel",
+      description:
+        "Deja una pregunta estructurada en el Buzón de Miguel. Termina el turno después: la respuesta llega como un mensaje que empieza con [Buzón].",
+      input: z.object({
+        ticket: z.string().optional(),
+        kind: z.enum(ASK_KINDS),
+        question: z.string().min(1).describe("Pregunta en español, que se entienda sin más contexto"),
+        context: z.string().optional().describe("Lo mínimo para decidir: qué cambia y qué arriesga"),
+        options: z.array(z.string().min(1)).min(2).max(5),
+        recommendation: z.string().optional().describe("La opción que recomiendas y por qué"),
+        default_option: z
+          .string()
+          .optional()
+          .describe("Qué se aplica si vence sin respuesta. Solo para decisiones reversibles."),
+        urgent: z.boolean().default(false).describe("true solo si el trabajo está parado"),
+        expires_in_minutes: z.number().int().min(5).max(10_080).optional(),
+      }),
+      async execute(input, { agent }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          if (input.ticket) await requireOwnTicket(crew, captain.id, input.ticket);
+          if (input.default_option && !input.options.includes(input.default_option)) {
+            throw new CrewError("default_option tiene que ser una de las opciones");
+          }
+          const ask = await crew.openAsk({
+            captain,
+            ticketId: input.ticket ?? null,
+            kind: input.kind,
+            question: input.question,
+            context: input.context ?? null,
+            options: input.options,
+            recommendation: input.recommendation ?? null,
+            defaultOption: input.default_option ?? null,
+            urgent: input.urgent,
+            expiresInMinutes: input.expires_in_minutes ?? null,
+          });
+          return { text: `Pregunta ${ask.id} en el Buzón. Termina el turno; la respuesta te llegará.` };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
+      name: "inspect_marinero",
+      title: "Inspeccionar Marinero",
+      description:
+        "Lectura acotada de uno de tus Marineros: cabecera (tarea, estado, rama), últimos 12 mensajes y rutas de su Bodega.",
+      input: z.object({ agent_id: z.string().min(1) }),
+      async execute({ agent_id }, { agent, paseo }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          return { text: await inspectMarinero(crew, paseo, captain.id, agent_id) };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
+      name: "ticket_update",
+      title: "Actualizar ticket",
+      description: "Marca el estado de uno de tus tickets. Con pr_abierto pasa las URLs de los PRs.",
+      input: z.object({
+        ticket: z.string().min(1),
+        status: z.enum(TICKET_STATUSES),
+        summary: z.string().min(1).describe("Una o dos frases en español sobre dónde está"),
+        prs: z.array(z.object({ url: z.string().url(), title: z.string().optional() })).optional(),
+      }),
+      async execute(input, { agent }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          await requireOwnTicket(crew, captain.id, input.ticket);
+          if (input.status === "pr_abierto" && !input.prs?.length) {
+            throw new CrewError("Con pr_abierto pasa al menos un PR en prs");
+          }
+          const state = await crew.state();
+          state.updateTicket(input.ticket, {
+            status: input.status,
+            summary: input.summary,
+            prs: input.prs,
+          });
+          return { text: `Ticket ${input.ticket}: ${input.status}` };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+  ];
+}
+
+export function marineroTools(crew: Crew): AgentToolDefinition[] {
+  return [
+    defineAgentTool({
+      name: "report",
+      title: "Reportar al Capitán",
+      description:
+        "Reporta tu estado al final de cada turno. La evidencia son rutas que existen, normalmente dentro de tu carpeta de la Bodega.",
+      input: z.object({
+        status: z.enum(["done", "blocked", "change_request"]),
+        summary: z.string().min(1).describe("Qué hiciste o qué necesitas, en español, breve"),
+        branch: z.string().optional().describe("Rama donde está el trabajo, si la hay"),
+        evidence: z.array(z.string().min(1)).default([]).describe("Rutas absolutas de evidencia"),
+      }),
+      async execute(input, { agent }) {
+        try {
+          const marinero = (await crew.state()).marinero(agent.id);
+          if (!marinero) throw new CrewError("Esta herramienta es solo para Marineros");
+          if (input.status === "done" && input.evidence.length === 0) {
+            throw new CrewError("Con done pasa al menos una ruta de evidencia");
+          }
+          const status =
+            input.status === "done"
+              ? "hecho"
+              : input.status === "blocked"
+                ? "bloqueado"
+                : "cambio_contrato";
+          await crew.report({
+            marinero,
+            status,
+            summary: input.summary,
+            branch: input.branch ?? null,
+            evidence: input.evidence,
+          });
+          return { text: "Reporte guardado. Termina el turno: tu Capitán recibe el aviso." };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+  ];
+}

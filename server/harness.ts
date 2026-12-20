@@ -20,7 +20,7 @@ export function layoutFor(root: string): Layout {
   };
 }
 
-type Started = { layout: Layout; state: State | null; errors: Partial<Record<Part, string>> };
+export type Started = { layout: Layout; state: State | null; errors: Partial<Record<Part, string>> };
 type Part = "bitacora" | "bodega" | "state";
 
 function message(error: unknown): string {

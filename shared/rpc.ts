@@ -1,0 +1,130 @@
+import { defineRpc } from "@getpaseo/plugin";
+import { z } from "zod";
+
+// Ids end up in paths and branch names, so they stay lowercase slugs.
+const slug = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9][a-z0-9-]*$/, "Usa minúsculas, números y guiones");
+
+const ticketId = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, "Usa letras, números, guiones o guiones bajos");
+
+export const captainSchema = z.object({
+  id: z.string(),
+  domain: z.string(),
+  repo: z.string(),
+  agentId: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+export const ticketSchema = z.object({
+  id: z.string(),
+  source: z.string(),
+  title: z.string(),
+  body: z.string(),
+  captainId: z.string().nullable(),
+  status: z.string(),
+  summary: z.string().nullable(),
+  prs: z.array(z.object({ url: z.string(), title: z.string().optional() })),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const askSchema = z.object({
+  id: z.string(),
+  captainId: z.string().nullable(),
+  ticketId: z.string().nullable(),
+  kind: z.string(),
+  question: z.string(),
+  context: z.string().nullable(),
+  options: z.array(z.string()),
+  recommendation: z.string().nullable(),
+  defaultOption: z.string().nullable(),
+  urgent: z.boolean(),
+  status: z.string(),
+  answer: z.string().nullable(),
+  createdAt: z.string(),
+  answeredAt: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+});
+
+export const marineroSchema = z.object({
+  agentId: z.string(),
+  captainId: z.string(),
+  ticketId: z.string().nullable(),
+  title: z.string().nullable(),
+  bodegaDir: z.string(),
+  status: z.string(),
+  summary: z.string().nullable(),
+  branch: z.string().nullable(),
+  evidence: z.array(z.string()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const usageSchema = z.object({
+  captainId: z.string().nullable(),
+  role: z.string(),
+  turns: z.number(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  costUsd: z.number(),
+});
+
+export type CaptainView = z.infer<typeof captainSchema>;
+export type TicketView = z.infer<typeof ticketSchema>;
+export type AskView = z.infer<typeof askSchema>;
+export type MarineroView = z.infer<typeof marineroSchema>;
+export type UsageView = z.infer<typeof usageSchema>;
+
+export const createCaptainRpc = defineRpc({
+  name: "captains.captain.create",
+  input: z.object({
+    id: slug.describe("Nombre del Capitán, como capitan-pagos"),
+    domain: slug.describe("Dominio que gobierna, como pagos"),
+    repo: z.string().trim().min(1).describe("Ruta absoluta del repo del dominio"),
+  }),
+  output: captainSchema,
+});
+
+export const createTicketRpc = defineRpc({
+  name: "captains.ticket.create",
+  input: z.object({
+    captainId: slug,
+    id: ticketId,
+    title: z.string().trim().min(1),
+    body: z.string().trim().default(""),
+    idempotencyKey: z.string().trim().min(1).optional(),
+  }),
+  output: z.object({ ticket: ticketSchema, created: z.boolean() }),
+});
+
+export const answerAskRpc = defineRpc({
+  name: "captains.ask.answer",
+  input: z.object({ id: z.string(), answer: z.string().trim().min(1) }),
+  output: askSchema,
+});
+
+export const overviewRpc = defineRpc({
+  name: "captains.overview",
+  input: z.object({}),
+  output: z.object({
+    captains: z.array(
+      captainSchema.extend({ agentStatus: z.string().nullable(), marineros: z.number() }),
+    ),
+    tickets: z.array(ticketSchema),
+    asks: z.array(askSchema),
+    marineros: z.array(marineroSchema),
+    usageToday: z.array(usageSchema),
+    budget: z.object({
+      mode: z.string(),
+      perCaptainPerDay: z.number().nullable(),
+      perDay: z.number().nullable(),
+    }),
+  }),
+});
+
+export type Overview = z.infer<typeof overviewRpc.output>;
