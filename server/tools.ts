@@ -2,7 +2,22 @@ import { type AgentToolDefinition, defineAgentTool } from "@getpaseo/plugin/serv
 import { z } from "zod";
 import type { ContractBody } from "./contracts";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
-import { ASK_KINDS, TICKET_STATUSES } from "./state";
+import { rfcSchema } from "./rfc";
+import { ASK_KINDS, type AskKind, TICKET_STATUSES, type TicketStatus } from "./state";
+
+// Merge orders, routing and RFC decisions have their own flows.
+const HUMAN_ASK_KINDS = ASK_KINDS.filter(
+  (kind): kind is Exclude<AskKind, "merge" | "ruteo" | "rfc"> =>
+    kind !== "merge" && kind !== "ruteo" && kind !== "rfc",
+) as [
+  Exclude<AskKind, "merge" | "ruteo" | "rfc">,
+  ...Exclude<AskKind, "merge" | "ruteo" | "rfc">[],
+];
+
+// mergeando belongs to the harness: only Miguel's merge order starts it.
+const CAPTAIN_STATUSES = TICKET_STATUSES.filter(
+  (status): status is Exclude<TicketStatus, "mergeando"> => status !== "mergeando",
+) as [Exclude<TicketStatus, "mergeando">, ...Exclude<TicketStatus, "mergeando">[]];
 import type { Vigia } from "./vigia";
 
 const MESSAGES_IN_INSPECTION = 12;
@@ -158,7 +173,7 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
         "Deja una pregunta estructurada en el Buzón de Miguel. Termina el turno después: la respuesta llega como un mensaje que empieza con [Buzón].",
       input: z.object({
         ticket: z.string().optional(),
-        kind: z.enum(ASK_KINDS),
+        kind: z.enum(HUMAN_ASK_KINDS),
         question: z
           .string()
           .min(1)
@@ -219,17 +234,36 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
       },
     }),
     defineAgentTool({
+      name: "rfc_submit",
+      title: "Entregar RFC",
+      description:
+        "Entrega el RFC de un spike: opciones con pros y contras, tu recomendación y los tickets en que se divide cada opción. Lo guarda en la Bitácora y pide a Miguel que elija una opción en el Buzón. Termina el turno después.",
+      input: z.object({ ticket: z.string().min(1), ...rfcSchema.shape }),
+      async execute({ ticket: ticketId, ...rfc }, { agent }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          const ticket = await requireOwnTicket(crew, captain.id, ticketId);
+          const result = await crew.submitRfc({ captain, ticket, rfc });
+          return {
+            text: `RFC guardado en ${result.relative}. Miguel elige en el Buzón (${result.ask.id}); te aviso con su decisión.`,
+          };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
       name: "ticket_update",
       title: "Actualizar ticket",
       description:
-        "Marca el estado de uno de tus tickets. Con pr_abierto pasa las URLs de los PRs.",
+        "Marca el estado de uno de tus tickets. Con pr_abierto pasa las URLs de los PRs en orden de merge: el harness los manda al Inspector y, si aprueba, pide a Miguel la orden de merge.",
       input: z.object({
         ticket: z.string().min(1),
-        status: z.enum(TICKET_STATUSES),
+        status: z.enum(CAPTAIN_STATUSES),
         summary: z.string().min(1).describe("Una o dos frases en español sobre dónde está"),
         prs: z.array(z.object({ url: z.string().url(), title: z.string().optional() })).optional(),
       }),
-      async execute(input, { agent }) {
+      async execute(input, { agent, paseo }) {
         try {
           const captain = await captainOf(crew, agent.id);
           await requireOwnTicket(crew, captain.id, input.ticket);
@@ -243,9 +277,15 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
             prs: input.prs,
           });
           if (ticket && input.status === "pr_abierto") {
-            await crew.requestMerge(captain, ticket);
+            if (!(await crew.settings()).verification.inspector) {
+              await crew.requestMerge(captain, ticket);
+              return {
+                text: `Ticket ${input.ticket}: pr_abierto. Pedí a Miguel la orden de merge en el Buzón; te aviso cuando responda.`,
+              };
+            }
+            const inspection = await crew.inspector.start(paseo, ticket);
             return {
-              text: `Ticket ${input.ticket}: pr_abierto. Pedí a Miguel la orden de merge en el Buzón; te aviso cuando responda.`,
+              text: `Ticket ${input.ticket}: verificando. El Inspector revisa la ronda ${inspection.round} cuando la CI esté en verde; te aviso con su veredicto. No toques las ramas mientras tanto.`,
             };
           }
           return { text: `Ticket ${input.ticket}: ${input.status}` };

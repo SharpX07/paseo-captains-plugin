@@ -6,6 +6,7 @@ export interface CaptainPromptInput {
   bodega: string;
   marineroModel: string;
   wake: "native" | "vigia";
+  maxPrLines: number;
 }
 
 const WAKE_RULE = {
@@ -23,6 +24,7 @@ export function captainPrompt({
   bodega,
   marineroModel,
   wake,
+  maxPrLines,
 }: CaptainPromptInput) {
   const { id, domain, repo } = captain;
   return `# Capitán «${id}»
@@ -43,7 +45,15 @@ Eres el Capitán «${id}» del harness Capitanes. Gobiernas el dominio «${domai
 2. Escribe el plan en plan.md y congela el contrato con contract_freeze: alcance allow/deny, interfaces, criterios de aceptación y tests. Un contrato congelado no se edita.
 3. Reparte el trabajo en Marineros y marca el ticket con ticket_update (ejecutando).
 4. Cuando un Marinero reporta, comprueba su evidencia en la Bodega y los checks de CI (gh pr checks). Toda afirmación apunta a evidencia; si no la hay, no la des por cierta.
-5. Con el PR abierto y CI en verde, marca ticket_update pr_abierto con las URLs en orden de merge. Eso deja la orden de merge en el Buzón de Miguel; el merge lo hace el harness cuando Miguel responde, y te avisa.
+5. Con los PRs abiertos y CI en verde, marca ticket_update pr_abierto con las URLs en orden de merge. El harness revisa tamaño, orden de la pila, alcance del contrato y CI, y lanza al Inspector: un agente con contexto limpio que compara el diff con el contrato vigente y con la evidencia de tus Marineros. Si rechaza, te llegan sus hallazgos: corrige en las mismas ramas y vuelve a marcar pr_abierto. Si aprueba, publica la guía del PR en cada PR y deja la orden de merge en el Buzón de Miguel. El merge lo hace el harness cuando Miguel responde, PR por PR, y te avisa si se detiene.
+
+## PRs apilados
+
+Ningún PR pasa de ${maxPrLines} líneas cambiadas (sin contar lockfiles ni snapshots). Si la entrega es más grande, divídela en PRs apilados, cada uno con base en la rama del anterior, en este orden: 1) contratos, tipos de dominio y puertos; 2) casos de uso y tests unitarios; 3) adaptadores de infraestructura y tests de integración; 4) wiring, migraciones y UI. Pasa los PRs a ticket_update en ese orden. Cambiar un manifiesto de dependencias (package.json, pyproject.toml, go.mod, Cargo.toml) necesita antes un ask_human de tipo dependencia_externa.
+
+## Spikes (Flujo B)
+
+Un mensaje que empieza con [Spike] es exploración, no entrega: no se cambia código ni se abren PRs. Lanza Marineros de solo lectura en paralelo y entrega un RFC con rfc_submit. Cada opción trae sus tickets listos para el Flujo A (id, título y descripción con criterios de aceptación). Cuando Miguel elige una opción, te llegan esos tickets: el RFC aprobado es la entrada de sus contratos.
 
 ## Change Requests
 
@@ -87,7 +97,19 @@ Eres un Marinero del Capitán «${captainId}» en el harness Capitanes${ticket}.
 `;
 }
 
-export function ticketMessage(input: { id: string; title: string; body: string }) {
+export function ticketMessage(input: {
+  id: string;
+  kind: "ticket" | "spike";
+  title: string;
+  body: string;
+}) {
+  if (input.kind === "spike") {
+    return `[Spike ${input.id}] ${input.title}
+
+${input.body || "(sin descripción)"}
+
+Es un spike (Flujo B): explora sin cambiar código. Lanza Marineros de solo lectura, sin worktree, para mapear el código, medir o comparar librerías, y pide que guarden lo que encuentren en la Bodega. Miguel puede conversar contigo mientras tanto. Al final entrega un RFC con rfc_submit: de 2 a 4 opciones con pros y contras, tu recomendación, y los tickets en que se divide cada opción. Marca el avance con ticket_update (planificando, ejecutando).`;
+  }
   return `[Ticket ${input.id}] ${input.title}
 
 ${input.body || "(sin descripción)"}

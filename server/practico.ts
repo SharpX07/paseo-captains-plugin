@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { CaptainsSettings } from "../shared/settings";
 import type { PaseoApi } from "./crew";
+import { extractJson } from "./json";
 import type { Captain, Ticket } from "./state";
 
 // The Práctico routes a ticket to one Capitán. Fixed rules first; a short-lived agent only for the
@@ -54,13 +55,8 @@ export function routeByRules(ticket: Ticket, labels: string[], captains: Captain
 
 const answerSchema = z.object({ captain: z.string().nullable(), reason: z.string() });
 
-// Providers do not all enforce outputSchema; Claude may wrap the JSON in a code fence or a
-// sentence. Take the outermost object.
 export function parseAnswer(text: string) {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end <= start) throw new Error(`Respuesta sin JSON: ${text.slice(0, 200)}`);
-  return answerSchema.parse(JSON.parse(text.slice(start, end + 1)));
+  return answerSchema.parse(extractJson(text));
 }
 
 const OUTPUT_SCHEMA = {

@@ -25,7 +25,21 @@ export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
   );
   return {
     captains,
-    tickets: state.tickets(),
+    tickets: state.tickets().map((ticket) => {
+      const inspection = state.latestInspection(ticket.id);
+      const verdict = inspection?.verdict as { resumen?: string } | null | undefined;
+      return {
+        ...ticket,
+        inspection: inspection
+          ? {
+              round: inspection.round,
+              status: inspection.status,
+              summary: verdict?.resumen ?? null,
+              reportPath: inspection.reportPath,
+            }
+          : null,
+      };
+    }),
     asks: state.asks(),
     marineros,
     usageToday: state.usageSince(startOfToday()),

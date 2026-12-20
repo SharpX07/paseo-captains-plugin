@@ -36,6 +36,14 @@ const wakeSchema = z.object({
   heartbeatMinutes: z.number().positive().default(30),
 });
 
+// What a ticket must pass before Miguel sees its merge ask.
+const verificationSchema = z.object({
+  inspector: z.boolean().default(true),
+  // Changed lines per PR, lockfiles and snapshots aside. Past this the PR must be split.
+  maxPrLines: z.number().int().positive().default(500),
+  ciTimeoutMinutes: z.number().positive().default(30),
+});
+
 export const captainsSettings = defineSettings({
   id: "captains",
   scope: "host",
@@ -45,6 +53,7 @@ export const captainsSettings = defineSettings({
     payment: z.enum(["subscription", "api"]).default("subscription"),
     budget: budgetSchema.default(budgetSchema.parse({})),
     wake: wakeSchema.default(wakeSchema.parse({})),
+    verification: verificationSchema.default(verificationSchema.parse({})),
     roles: z
       .object({
         practico: roleSchema,

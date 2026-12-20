@@ -22,6 +22,7 @@ export const captainSchema = z.object({
 
 export const ticketSchema = z.object({
   id: z.string(),
+  kind: z.string().optional(),
   source: z.string(),
   title: z.string(),
   body: z.string(),
@@ -31,6 +32,16 @@ export const ticketSchema = z.object({
   prs: z.array(z.object({ url: z.string(), title: z.string().optional() })),
   createdAt: z.string(),
   updatedAt: z.string(),
+  // The latest Inspector round, if any.
+  inspection: z
+    .object({
+      round: z.number(),
+      status: z.string(),
+      summary: z.string().nullable(),
+      reportPath: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export const askSchema = z.object({
@@ -100,6 +111,8 @@ export const createTicketRpc = defineRpc({
     title: z.string().trim().min(1),
     body: z.string().trim().default(""),
     idempotencyKey: z.string().trim().min(1).optional(),
+    // spike: Flujo B, exploration that ends in an RFC instead of a PR.
+    kind: z.enum(["ticket", "spike"]).default("ticket"),
   }),
   output: z.object({ ticket: ticketSchema, created: z.boolean() }),
 });

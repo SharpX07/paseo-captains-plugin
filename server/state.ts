@@ -96,6 +96,25 @@ const MIGRATIONS: string[] = [
   CREATE INDEX vigia_pending ON vigia_events(captain_id) WHERE delivered_at IS NULL;
   ALTER TABLE captains ADD COLUMN woken_at TEXT;
   `,
+  `
+  CREATE TABLE inspections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id TEXT NOT NULL REFERENCES tickets(id),
+    round INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    heads_json TEXT NOT NULL DEFAULT '[]',
+    agent_id TEXT,
+    verdict_json TEXT,
+    report_path TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX inspections_by_ticket ON inspections(ticket_id, round);
+  `,
+  `
+  ALTER TABLE tickets ADD COLUMN kind TEXT NOT NULL DEFAULT 'ticket';
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -117,19 +136,49 @@ export const TICKET_STATUSES = [
   "ejecutando",
   "verificando",
   "pr_abierto",
+  "mergeando",
   "bloqueado",
   "hecho",
   "descartado",
 ] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
+// esperando_ci: waiting for the PRs' checks before reviewing. en_curso: the Inspector agent runs.
+export const INSPECTION_STATUSES = [
+  "esperando_ci",
+  "en_curso",
+  "aprobado",
+  "rechazado",
+  "error",
+] as const;
+export type InspectionStatus = (typeof INSPECTION_STATUSES)[number];
+
+export interface Inspection {
+  id: number;
+  ticketId: string;
+  round: number;
+  status: InspectionStatus;
+  attempts: number;
+  // Head commit of each PR when the round started, in merge order.
+  heads: string[];
+  agentId: string | null;
+  verdict: unknown;
+  reportPath: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Pr {
   url: string;
   title?: string;
 }
 
+// spike: Flujo B. The Capitán explores without changing code and delivers an RFC.
+export type TicketKind = "ticket" | "spike";
+
 export interface Ticket {
   id: string;
+  kind: TicketKind;
   source: string;
   title: string;
   body: string;
@@ -147,6 +196,7 @@ export const ASK_KINDS = [
   "dependencia_externa",
   "decision_producto",
   "irreversible",
+  "rfc",
   "presupuesto",
   "merge",
   "ruteo",
@@ -266,9 +316,26 @@ function toVigiaEvent(row: Row): VigiaEvent {
   };
 }
 
+function toInspection(row: Row): Inspection {
+  return {
+    id: Number(row.id),
+    ticketId: str(row.ticket_id),
+    round: Number(row.round),
+    status: str(row.status) as InspectionStatus,
+    attempts: Number(row.attempts),
+    heads: JSON.parse(str(row.heads_json)) as string[],
+    agentId: strOrNull(row.agent_id),
+    verdict: row.verdict_json ? JSON.parse(str(row.verdict_json)) : null,
+    reportPath: strOrNull(row.report_path),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
+
 function toTicket(row: Row): Ticket {
   return {
     id: str(row.id),
+    kind: (row.kind === "spike" ? "spike" : "ticket") as TicketKind,
     source: str(row.source),
     title: str(row.title),
     body: str(row.body),
@@ -389,6 +456,7 @@ export class State {
 
   insertTicket(input: {
     id: string;
+    kind: TicketKind;
     source: string;
     title: string;
     body: string;
@@ -398,11 +466,12 @@ export class State {
     const at = now();
     this.db
       .prepare(
-        `INSERT INTO tickets (id, source, title, body, captain_id, status, idempotency_key,
-          created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tickets (id, kind, source, title, body, captain_id, status, idempotency_key,
+          created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
+        input.kind,
         input.source,
         input.title,
         input.body,
@@ -612,6 +681,76 @@ export class State {
         now(),
         agentId,
       );
+  }
+
+  // Inspections
+
+  insertInspection(ticketId: string): Inspection {
+    const at = now();
+    const row = this.db
+      .prepare("SELECT COALESCE(MAX(round), 0) AS round FROM inspections WHERE ticket_id = ?")
+      .get(ticketId) as { round: number };
+    const result = this.db
+      .prepare(
+        `INSERT INTO inspections (ticket_id, round, status, created_at, updated_at)
+          VALUES (?, ?, 'esperando_ci', ?, ?)`,
+      )
+      .run(ticketId, row.round + 1, at, at);
+    return this.inspection(Number(result.lastInsertRowid))!;
+  }
+
+  inspection(id: number): Inspection | null {
+    const row = this.db.prepare("SELECT * FROM inspections WHERE id = ?").get(id) as
+      | Row
+      | undefined;
+    return row ? toInspection(row) : null;
+  }
+
+  latestInspection(ticketId: string): Inspection | null {
+    const row = this.db
+      .prepare("SELECT * FROM inspections WHERE ticket_id = ? ORDER BY round DESC LIMIT 1")
+      .get(ticketId) as Row | undefined;
+    return row ? toInspection(row) : null;
+  }
+
+  openInspections(): Inspection[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM inspections WHERE status IN ('esperando_ci', 'en_curso', 'error') ORDER BY id",
+      )
+      .all() as Row[];
+    return rows.map(toInspection);
+  }
+
+  updateInspection(
+    id: number,
+    patch: {
+      status?: InspectionStatus;
+      attempts?: number;
+      heads?: string[];
+      agentId?: string | null;
+      verdict?: unknown;
+      reportPath?: string;
+    },
+  ): Inspection | null {
+    const current = this.inspection(id);
+    if (!current) return null;
+    this.db
+      .prepare(
+        `UPDATE inspections SET status = ?, attempts = ?, heads_json = ?, agent_id = ?,
+          verdict_json = ?, report_path = ?, updated_at = ? WHERE id = ?`,
+      )
+      .run(
+        patch.status ?? current.status,
+        patch.attempts ?? current.attempts,
+        JSON.stringify(patch.heads ?? current.heads),
+        patch.agentId === undefined ? current.agentId : patch.agentId,
+        JSON.stringify(patch.verdict === undefined ? current.verdict : patch.verdict),
+        patch.reportPath ?? current.reportPath,
+        now(),
+        id,
+      );
+    return this.inspection(id);
   }
 
   // Vigía

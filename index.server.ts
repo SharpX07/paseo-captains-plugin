@@ -77,6 +77,12 @@ export default function contribute(server: PluginServerContext) {
     crew
       .retryTriage(paseo)
       .catch((error: unknown) => console.error("[captains] triage retry failed", error));
+    crew.inspector
+      .sweep(paseo)
+      .catch((error: unknown) => console.error("[captains] inspector sweep failed", error));
+    crew.merger
+      .sweep(paseo)
+      .catch((error: unknown) => console.error("[captains] merge sweep failed", error));
     crew
       .ensureProfiles(paseo)
       .then(() => paseo && vigia.sweep(paseo))

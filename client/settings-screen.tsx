@@ -171,6 +171,56 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
         </SettingsCard>
       </SettingsSection>
 
+      <SettingsSection title="Verificación">
+        <SettingsCard>
+          <SettingsSelect
+            label="Inspector"
+            hint="Revisa cada entrega con contexto limpio antes de pedir la orden de merge"
+            value={draft.verification.inspector ? "on" : "off"}
+            options={[
+              { label: "Activado", value: "on" },
+              { label: "Desactivado", value: "off" },
+            ]}
+            onValueChange={(value) =>
+              setDraft({
+                ...draft,
+                verification: { ...draft.verification, inspector: value === "on" },
+              })
+            }
+          />
+          <SettingsInput
+            label="Líneas máximas por PR"
+            hint="Sin contar lockfiles ni snapshots"
+            initialValue={String(draft.verification.maxPrLines)}
+            onChangeText={(text) => {
+              const value = Number(text.trim());
+              if (!Number.isInteger(value) || value < 1) {
+                setInvalid("Líneas máximas por PR: escribe un entero mayor que 0");
+                return;
+              }
+              setInvalid(null);
+              setDraft({ ...draft, verification: { ...draft.verification, maxPrLines: value } });
+            }}
+          />
+          <SettingsInput
+            label="Espera máxima de la CI (minutos)"
+            initialValue={String(draft.verification.ciTimeoutMinutes)}
+            onChangeText={(text) => {
+              const value = Number(text.trim());
+              if (!Number.isFinite(value) || value <= 0) {
+                setInvalid("Espera máxima de la CI: escribe un número mayor que 0");
+                return;
+              }
+              setInvalid(null);
+              setDraft({
+                ...draft,
+                verification: { ...draft.verification, ciTimeoutMinutes: value },
+              });
+            }}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title="Proveedor y modelo por rol">
         <SettingsCard>
           {ROLES.map((role) => (

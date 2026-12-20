@@ -1,9 +1,6 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import type { CaptainsSettings } from "../shared/settings";
 import { commitFiles, seedFiles } from "./bitacora";
@@ -14,13 +11,24 @@ import {
   diffContracts,
   latestContract,
 } from "./contracts";
+import { prFacts } from "./github";
 import type { Started } from "./harness";
+import { Inspector, type Verdict } from "./inspector";
+import { Merger } from "./merger";
 import { type Route, routeByRules, routeWithPractico } from "./practico";
 import { captainPrompt, ticketMessage } from "./prompts";
 import { ensureProfiles, providerFor } from "./profiles";
-import type { Ask, AskKind, Captain, Marinero, MarineroStatus, State, Ticket } from "./state";
-
-const run = promisify(execFile);
+import { RFC_NONE, type Rfc, rfcMarkdown, rfcPath } from "./rfc";
+import type {
+  Ask,
+  AskKind,
+  Captain,
+  Marinero,
+  MarineroStatus,
+  State,
+  Ticket,
+  TicketKind,
+} from "./state";
 
 export const MERGE_YES = "Mergear";
 export const CONTRACT_YES = "Aprobar";
@@ -48,8 +56,25 @@ export interface CrewDeps {
 export class Crew {
   private profilesFor: string | null = null;
   private readonly triaging = new Set<string>();
+  readonly inspector: Inspector;
+  readonly merger: Merger;
 
-  constructor(private readonly deps: CrewDeps) {}
+  constructor(private readonly deps: CrewDeps) {
+    this.inspector = new Inspector(this);
+    this.merger = new Merger(this);
+  }
+
+  // A notification that opens the bridge screen on one of its tabs.
+  notify(input: { title: string; body: string; key: string; tab: string }) {
+    this.deps.notifications
+      .send({
+        title: input.title,
+        body: input.body,
+        key: input.key,
+        open: { type: "screen", screenId: "status", params: { tab: input.tab } },
+      })
+      .catch((error: unknown) => console.error("[captains] notification failed", error));
+  }
 
   async state(): Promise<State> {
     const started = await this.deps.started();
@@ -125,6 +150,7 @@ export class Crew {
       bodega: layout.bodega,
       marineroModel: settings.roles.marinero.model,
       wake: settings.wake.mode,
+      maxPrLines: settings.verification.maxPrLines,
     });
   }
 
@@ -152,6 +178,8 @@ export class Crew {
       title: string;
       body: string;
       idempotencyKey?: string;
+      kind?: TicketKind;
+      source?: string;
     },
   ): Promise<{ ticket: Ticket; created: boolean }> {
     const state = await this.state();
@@ -166,7 +194,8 @@ export class Crew {
     }
     const ticket = state.insertTicket({
       id: input.id,
-      source: "manual",
+      kind: input.kind ?? "ticket",
+      source: input.source ?? "manual",
       title: input.title,
       body: input.body,
       captainId: null,
@@ -293,19 +322,41 @@ export class Crew {
 
   // Miguel's merge order goes through the Buzón: the Capitán marks the ticket pr_abierto and
   // Miguel answers this ask. Agents never merge.
-  async requestMerge(captain: Captain, ticket: Ticket) {
+  async requestMerge(captain: Captain, ticket: Ticket, verdict?: Verdict) {
     const state = await this.state();
-    if (state.pendingAsk(ticket.id, "merge")) return;
+    const pending = state.pendingAsk(ticket.id, "merge");
+    if (pending && !verdict) return;
+    // A new verdict replaces the merge ask of an earlier round, so Miguel decides on what the
+    // Inspector last approved.
+    if (pending) state.closeAsk(pending.id, "retirada", null);
+    const latest = state.latestInspection(ticket.id);
+    const review =
+      verdict ?? (latest?.status === "aprobado" ? (latest.verdict as Verdict) : undefined);
+    const inspection = review
+      ? [
+          `Inspector: ${review.resumen}`,
+          review.auditoria.length > 0
+            ? `Leer línea por línea${review.dependencias ? " (toca dependencias)" : ""}: ${review.auditoria.join(", ")}`
+            : null,
+          latest?.reportPath ? `Reporte: ${latest.reportPath}` : null,
+        ]
+      : [];
     await this.openAsk({
       captain,
       ticketId: ticket.id,
       kind: "merge",
       question: `¿Mergeo ${ticket.id}: ${ticket.title}?`,
-      context: [ticket.summary, ...ticket.prs.map((pr) => pr.url)].filter(Boolean).join("\n"),
+      context: [
+        ticket.summary,
+        ...inspection,
+        `PRs en orden de merge:\n${ticket.prs.map((pr) => pr.url).join("\n")}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       options: [MERGE_YES, MERGE_NO],
       recommendation: null,
       defaultOption: null,
-      urgent: false,
+      urgent: review?.dependencias ?? false,
       expiresInMinutes: null,
     });
   }
@@ -321,16 +372,11 @@ export class Crew {
     }
   }
 
-  private async merge(ticket: Ticket) {
-    // Outside any checkout, so gh only talks to GitHub. Branch protection still applies.
-    for (const pr of ticket.prs) {
-      try {
-        await run("gh", ["pr", "merge", pr.url, "--squash", "--delete-branch"], { cwd: tmpdir() });
-      } catch (error) {
-        const detail = (error as { stderr?: string }).stderr?.trim() || String(error);
-        throw new CrewError(`No pude mergear ${pr.url}: ${detail}`);
-      }
-    }
+  private async headsChanged(ticket: Ticket): Promise<boolean> {
+    const approved = await this.inspector.approvedHeads(ticket.id);
+    if (!approved) return true;
+    const current = await Promise.all(ticket.prs.map((pr) => prFacts(pr.url)));
+    return current.some((pr, index) => pr.state === "OPEN" && pr.headSha !== approved[index]);
   }
 
   async answerAsk(paseo: PaseoApi, id: string, answer: string): Promise<Ask> {
@@ -339,16 +385,31 @@ export class Crew {
     if (pending?.kind === "merge" && pending.status === "pendiente" && answer === MERGE_YES) {
       const ticket = pending.ticketId ? state.ticket(pending.ticketId) : null;
       if (!ticket || ticket.prs.length === 0) throw new CrewError("El ticket no tiene PRs");
-      await this.merge(ticket);
-      state.updateTicket(ticket.id, { status: "hecho" });
-      const merged = state.closeAsk(id, "respondida", answer);
-      if (!merged) throw new CrewError(`El ask ${id} ya estaba cerrado`);
-      await this.deliverAsk(
-        paseo,
-        merged,
-        `[Buzón] Miguel mergeó ${ticket.id} (${ticket.prs.map((pr) => pr.url).join(", ")}). El ticket queda hecho. Cierra tu parte: actualiza plan.md y el digest del dominio si algo cambió.`,
-      );
-      return merged;
+      const settings = await this.deps.settings();
+      const changed = settings.verification.inspector ? await this.headsChanged(ticket) : false;
+      const closed = state.closeAsk(id, "respondida", answer);
+      if (!closed) throw new CrewError(`El ask ${id} ya estaba cerrado`);
+      if (changed) {
+        // Zero trust: the merge order covers what the Inspector approved, not later pushes.
+        await this.inspector.start(paseo, ticket);
+        await this.deliverAsk(
+          paseo,
+          closed,
+          `[Buzón] Miguel ordenó mergear ${ticket.id}, pero los PRs cambiaron desde que el Inspector los aprobó. Lancé otra ronda del Inspector; si aprueba, Miguel recibe otra vez la orden de merge.`,
+        );
+        return closed;
+      }
+      state.updateTicket(ticket.id, { status: "mergeando" });
+      this.merger
+        .advance(paseo, ticket.id)
+        .catch((error: unknown) => console.error(`[captains] merge ${ticket.id} failed`, error));
+      return closed;
+    }
+    if (pending?.kind === "rfc" && pending.status === "pendiente" && pending.proposal) {
+      const closed = state.closeAsk(id, "respondida", answer);
+      if (!closed) throw new CrewError(`El ask ${id} ya estaba cerrado`);
+      await this.decideRfc(paseo, closed, answer);
+      return closed;
     }
     if (pending?.kind === "contrato" && pending.status === "pendiente" && pending.proposal) {
       const approved = answer === CONTRACT_YES;
@@ -571,6 +632,107 @@ export class Crew {
       expiresInMinutes: null,
       proposal: { body: input.body, reason: input.reason },
     });
+  }
+
+  // Flujo B
+
+  // Commits the spike's RFC to the Bitácora and asks Miguel to pick an option.
+  async submitRfc(input: { captain: Captain; ticket: Ticket; rfc: Rfc }) {
+    const { captain, ticket, rfc } = input;
+    const state = await this.state();
+    const layout = await this.layout();
+    if (ticket.kind !== "spike") throw new CrewError(`${ticket.id} no es un spike`);
+    if (state.pendingAsk(ticket.id, "rfc")) {
+      throw new CrewError(`El RFC de ${ticket.id} ya espera la decisión de Miguel`);
+    }
+    const names = rfc.options.map((option) => option.name);
+    if (new Set(names).size !== names.length) throw new CrewError("Las opciones repiten nombre");
+    if (names.includes(RFC_NONE)) throw new CrewError(`"${RFC_NONE}" está reservado`);
+    if (!names.includes(rfc.recommendation)) {
+      throw new CrewError("La recomendación debe ser el nombre de una opción");
+    }
+    const ids = rfc.options.flatMap((option) => option.tickets.map((proposed) => proposed.id));
+    const taken = ids.filter((id) => state.ticket(id));
+    if (taken.length > 0) throw new CrewError(`Ya existen tickets con id ${taken.join(", ")}`);
+    const relative = rfcPath(ticket.id);
+    const head = await commitFiles(
+      layout.bitacora,
+      [{ relative, content: rfcMarkdown(ticket.id, captain.id, rfc) }],
+      `${captain.id}: RFC de ${ticket.id}`,
+    );
+    state.updateTicket(ticket.id, { status: "verificando", summary: `RFC en ${relative}` });
+    const ask = await this.openAsk({
+      captain,
+      ticketId: ticket.id,
+      kind: "rfc",
+      question: `¿Qué opción del RFC de ${ticket.id} ejecuto?`,
+      context: [
+        rfc.title,
+        ...rfc.options.map(
+          (option) =>
+            `${option.name}: ${option.summary} (${option.tickets.length} ticket${option.tickets.length === 1 ? "" : "s"})`,
+        ),
+        `RFC completo: ${path.join(layout.bitacora, relative)}`,
+      ].join("\n\n"),
+      options: [...names, RFC_NONE],
+      recommendation: rfc.recommendation,
+      defaultOption: null,
+      urgent: false,
+      expiresInMinutes: null,
+      proposal: rfc,
+    });
+    return { ask, relative, head };
+  }
+
+  private async decideRfc(paseo: PaseoApi, ask: Ask, answer: string) {
+    const state = await this.state();
+    const layout = await this.layout();
+    const rfc = ask.proposal as Rfc;
+    const ticket = ask.ticketId ? state.ticket(ask.ticketId) : null;
+    const captain = ask.captainId ? state.captain(ask.captainId) : null;
+    if (!ticket || !captain) throw new CrewError("El RFC perdió su ticket o su Capitán");
+    const option = rfc.options.find((candidate) => candidate.name === answer);
+    if (!option) {
+      const discard = answer === RFC_NONE;
+      state.updateTicket(ticket.id, { status: discard ? "descartado" : "planificando" });
+      await this.deliverAsk(
+        paseo,
+        ask,
+        discard
+          ? `[Buzón] Miguel no eligió ninguna opción del RFC de ${ticket.id}. El spike queda descartado.`
+          : `[Buzón] Miguel respondió al RFC de ${ticket.id}: ${answer}. Ajusta el RFC y vuelve a entregarlo con rfc_submit.`,
+      );
+      return;
+    }
+    const relative = rfcPath(ticket.id);
+    const document = path.join(layout.bitacora, relative);
+    await commitFiles(
+      layout.bitacora,
+      [
+        {
+          relative,
+          content: `${rfcMarkdown(ticket.id, captain.id, rfc)}\n## Decisión\n\nMiguel eligió **${option.name}** (${ask.id}).\n`,
+        },
+      ],
+      `${captain.id}: RFC de ${ticket.id} aprobado (${option.name}, ${ask.id})`,
+    );
+    state.updateTicket(ticket.id, { status: "hecho", summary: `RFC aprobado: ${option.name}` });
+    await this.deliverAsk(
+      paseo,
+      ask,
+      `[Buzón] Miguel aprobó la opción ${option.name} del RFC de ${ticket.id}. Te llegan sus tickets: ${option.tickets.map((proposed) => proposed.id).join(", ")}. El RFC aprobado (${document}) es su entrada: congela cada contrato a partir de él.`,
+    );
+    for (const proposed of option.tickets) {
+      await this.createTicket(paseo, {
+        captainId: captain.id,
+        labels: [],
+        id: proposed.id,
+        title: proposed.title,
+        body: `${proposed.body}\n\nViene del RFC aprobado de ${ticket.id} (opción ${option.name}): ${document}`,
+        idempotencyKey: `rfc:${ticket.id}:${proposed.id}`,
+        source: `rfc:${ticket.id}`,
+      });
+    }
   }
 
   // Usage

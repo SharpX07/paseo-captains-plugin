@@ -235,6 +235,7 @@ function NewTicket({ colors, data }: { colors: Colors; data: Overview }) {
   const toast = useToast();
   // Empty: the Práctico decides.
   const [captainId, setCaptainId] = useState("");
+  const [kind, setKind] = useState<"ticket" | "spike">("ticket");
   const [labels, setLabels] = useState("");
   const [id, setId] = useState("");
   const [title, setTitle] = useState("");
@@ -251,6 +252,7 @@ function NewTicket({ colors, data }: { colors: Colors; data: Overview }) {
         title,
         body,
         idempotencyKey: `manual-${id.trim()}`,
+        kind,
       }),
     onSuccess: (result) => {
       toast.show(result.created ? `Ticket ${result.ticket.id} enviado` : "Ese ticket ya existía", {
@@ -270,6 +272,20 @@ function NewTicket({ colors, data }: { colors: Colors; data: Overview }) {
   return (
     <Card colors={colors}>
       <Title colors={colors}>Nuevo ticket</Title>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <Button
+          colors={colors}
+          label="Ticket: termina en PR"
+          primary={kind === "ticket"}
+          onPress={() => setKind("ticket")}
+        />
+        <Button
+          colors={colors}
+          label="Spike: termina en RFC"
+          primary={kind === "spike"}
+          onPress={() => setKind("spike")}
+        />
+      </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <Button
           colors={colors}
@@ -317,11 +333,19 @@ function Tickets({ colors, data }: { colors: Colors; data: Overview }) {
         return (
           <Card key={ticket.id} colors={colors}>
             <Muted colors={colors}>
-              {ticket.id} · {ticket.captainId} · {ticket.status}
+              {ticket.id}
+              {ticket.kind === "spike" ? " · spike" : ""} · {ticket.captainId} · {ticket.status}
             </Muted>
             <Title colors={colors}>{ticket.title}</Title>
             {ticket.summary ? (
               <Text style={{ color: colors.foreground }}>{ticket.summary}</Text>
+            ) : null}
+            {ticket.inspection ? (
+              <Muted colors={colors}>
+                Inspector, ronda {ticket.inspection.round}: {ticket.inspection.status}
+                {ticket.inspection.summary ? ` · ${ticket.inspection.summary}` : ""}
+                {ticket.inspection.reportPath ? ` · ${ticket.inspection.reportPath}` : ""}
+              </Muted>
             ) : null}
             {ticket.prs.map((pr) => (
               <ExternalLink key={pr.url} href={pr.url}>
