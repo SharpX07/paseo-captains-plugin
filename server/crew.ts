@@ -69,6 +69,20 @@ export const IN_FLIGHT_STATUSES: ReadonlySet<TicketStatus> = new Set([
   "bloqueado",
 ]);
 
+// How many of these agents Paseo reports in a turn. An agent it cannot find counts as stopped.
+async function countRunning(paseo: PaseoApi, agentIds: string[]) {
+  const statuses = await Promise.all(
+    agentIds.map(async (id) => {
+      const refreshed = await paseo.agents
+        .ref(id)
+        .refresh()
+        .catch(() => null);
+      return refreshed?.agent.status ?? null;
+    }),
+  );
+  return statuses.filter((status) => status === "running" || status === "initializing").length;
+}
+
 export class CrewError extends Error {
   constructor(message: string) {
     super(message);
@@ -246,20 +260,19 @@ export class Crew {
     return state.captain(captain.id)!;
   }
 
-  // Capitanes in a turn on this daemon, for the Capitanía's agent limit.
-  async runningCaptains(paseo: PaseoApi) {
+  // Capitanes and local Marineros in a turn on this daemon, for the Capitanía's agent limit.
+  async runningAgents(paseo: PaseoApi) {
     const state = await this.state();
-    const statuses = await Promise.all(
-      state.captains().map(async (captain) => {
-        if (!captain.agentId) return null;
-        const refreshed = await paseo.agents
-          .ref(captain.agentId)
-          .refresh()
-          .catch(() => null);
-        return refreshed?.agent.status ?? null;
-      }),
-    );
-    return statuses.filter((status) => status === "running" || status === "initializing").length;
+    const marineros = state
+      .marineros()
+      .filter((marinero) => !marinero.archivedAt && !marinero.serverId)
+      .map((marinero) => marinero.agentId);
+    const captains = state.captains().flatMap((captain) => captain.agentId ?? []);
+    const [runningCaptains, runningMarineros] = await Promise.all([
+      countRunning(paseo, captains),
+      countRunning(paseo, marineros),
+    ]);
+    return { captains: runningCaptains, marineros: runningMarineros };
   }
 
   async setCaptainAvatar(id: string, avatar: { shape: string; color: string }) {

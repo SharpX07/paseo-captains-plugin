@@ -22,7 +22,7 @@ export function registerHooks(
       state,
       settings,
       captain.id,
-      hostResources(settings.root, await crew.runningCaptains(paseo)),
+      hostResources(settings.root, await crew.runningAgents(paseo)),
     );
     if (admission.ok) return;
     if (admission.budget) crew.notifyBudget(captain, admission.reason ?? "");

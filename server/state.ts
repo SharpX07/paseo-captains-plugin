@@ -744,15 +744,6 @@ export class State {
   }
 
   // Marineros that hold a runtime on this host: not archived and not reported as finished.
-  busyMarineros(): number {
-    const row = this.db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM marineros WHERE archived_at IS NULL AND status = 'trabajando' AND server_id IS NULL",
-      )
-      .get() as { n: number };
-    return row.n;
-  }
-
   marinerosCreatedSince(since: string, captainId?: string): number {
     const row = (
       captainId

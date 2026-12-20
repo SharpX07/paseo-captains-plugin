@@ -43,13 +43,18 @@ export function admitModel(settings: CaptainsSettings, model: string | undefined
 export interface Resources {
   freeMemoryMb: number;
   freeDiskGb: number;
-  // Capitanes in a turn right now. An idle Capitán waits for its next wake and does not count.
+  // Agents in a turn right now, as Paseo reports them. An idle Capitán waits for its next wake and
+  // a stopped Marinero holds no slot, whatever the harness last recorded about it.
   runningCaptains: number;
+  runningMarineros: number;
 }
 
 // MemAvailable counts reclaimable cache; os.freemem may not, and would refuse on a busy but healthy
 // host.
-export function hostResources(root: string, runningCaptains: number): Resources {
+export function hostResources(
+  root: string,
+  running: { captains: number; marineros: number },
+): Resources {
   let available = freemem();
   try {
     const match = /^MemAvailable:\s+(\d+) kB$/m.exec(readFileSync("/proc/meminfo", "utf8"));
@@ -61,7 +66,8 @@ export function hostResources(root: string, runningCaptains: number): Resources 
   return {
     freeMemoryMb: Math.round(available / 1024 / 1024),
     freeDiskGb: Math.round(((disk.bavail * disk.bsize) / 1024 ** 3) * 10) / 10,
-    runningCaptains,
+    runningCaptains: running.captains,
+    runningMarineros: running.marineros,
   };
 }
 
@@ -79,9 +85,10 @@ function admitLocal(state: State, settings: CaptainsSettings, resources: Resourc
       reason: `Quedan ${resources.freeDiskGb} GB de disco libre y el mínimo es ${minFreeDiskGb}. Archiva worktrees que ya no uses.`,
     };
   }
-  const busy = state.busyMarineros();
-  // Capitanes in a turn count too; one that is idle only waits for its next wake. Counting every
-  // Capitán made a host with more Capitanes than the limit refuse every Marinero.
+  // Counting every Capitán made a host with more Capitanes than the limit refuse every Marinero, and
+  // trusting the recorded status kept a Marinero whose turn-end was missed (a plugin reload, a
+  // daemon restart) holding its slot.
+  const busy = resources.runningMarineros;
   const captains = resources.runningCaptains;
   if (busy + captains >= maxConcurrentAgents) {
     return {
