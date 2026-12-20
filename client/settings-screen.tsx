@@ -1,0 +1,168 @@
+import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useSettings } from "@getpaseo/plugin/client";
+import {
+  SettingsAction,
+  SettingsCard,
+  SettingsInput,
+  SettingsSection,
+  SettingsSelect,
+} from "@getpaseo/plugin/client/ui";
+import { useEffect, useState } from "react";
+import { Text, View } from "react-native";
+import { type CaptainsSettings, captainsSettings, ROLE_LABELS, ROLES } from "../shared/settings";
+
+const MODE_UNITS: Record<CaptainsSettings["budget"]["mode"], string> = {
+  tokens: "tokens",
+  usd: "USD",
+  runs: "ejecuciones",
+};
+
+function parseLimit(text: string): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function SettingsScreen({ theme }: PluginSurfaceProps) {
+  const settings = useSettings(captainsSettings);
+  const [draft, setDraft] = useState<CaptainsSettings | null>(null);
+  const [revision, setRevision] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (settings.status === "ready" && draft === null) {
+      setDraft(settings.values);
+      setRevision(settings.revision);
+    }
+  }, [settings, draft]);
+
+  if (settings.status === "loading" || draft === null) {
+    return <Text style={{ color: theme.colors.foregroundMuted }}>Cargando…</Text>;
+  }
+  if (settings.status === "invalid" || settings.status === "error") {
+    return <Text style={{ color: theme.colors.statusDanger }}>{String(settings.error)}</Text>;
+  }
+
+  const unit = MODE_UNITS[draft.budget.mode];
+  const setBudget = (patch: Partial<CaptainsSettings["budget"]>) =>
+    setDraft({ ...draft, budget: { ...draft.budget, ...patch } });
+  const setLimit = (key: "perCaptainPerDay" | "perDay") => (text: string) => {
+    const value = parseLimit(text);
+    if (value === undefined) {
+      setInvalid(`${key}: escribe un número positivo o deja vacío`);
+      return;
+    }
+    setInvalid(null);
+    setBudget({ [key]: value });
+  };
+
+  return (
+    <View style={{ gap: 24 }}>
+      <SettingsSection title="Presupuesto">
+        <SettingsCard>
+          <SettingsSelect
+            label="Forma de pago"
+            value={draft.payment}
+            options={[
+              { label: "Suscripción", value: "subscription" },
+              { label: "API", value: "api" },
+            ]}
+            onValueChange={(payment) => setDraft({ ...draft, payment })}
+          />
+          <SettingsSelect
+            label="Modo"
+            hint="La unidad de los límites"
+            value={draft.budget.mode}
+            options={[
+              { label: "Tokens", value: "tokens" },
+              { label: "Dólares", value: "usd" },
+              { label: "Ejecuciones", value: "runs" },
+            ]}
+            onValueChange={(mode) => setBudget({ mode })}
+          />
+          <SettingsInput
+            label={`Por Capitán y día (${unit})`}
+            hint="Vacío: sin límite"
+            initialValue={draft.budget.perCaptainPerDay?.toString() ?? ""}
+            onChangeText={setLimit("perCaptainPerDay")}
+          />
+          <SettingsInput
+            label={`Total por día (${unit})`}
+            hint="Vacío: sin límite"
+            initialValue={draft.budget.perDay?.toString() ?? ""}
+            onChangeText={setLimit("perDay")}
+          />
+          <SettingsInput
+            label="Agentes a la vez"
+            initialValue={String(draft.budget.maxConcurrentAgents)}
+            onChangeText={(text) => {
+              const value = Number(text.trim());
+              if (!Number.isInteger(value) || value < 1) {
+                setInvalid("Agentes a la vez: escribe un entero mayor que 0");
+                return;
+              }
+              setInvalid(null);
+              setBudget({ maxConcurrentAgents: value });
+            }}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Proveedor y modelo por rol">
+        <SettingsCard>
+          {ROLES.map((role) => (
+            <View key={role}>
+              <SettingsInput
+                label={`${ROLE_LABELS[role]} · proveedor`}
+                initialValue={draft.roles[role].provider}
+                onChangeText={(provider) =>
+                  setDraft({
+                    ...draft,
+                    roles: { ...draft.roles, [role]: { ...draft.roles[role], provider } },
+                  })
+                }
+              />
+              <SettingsInput
+                label={`${ROLE_LABELS[role]} · modelo`}
+                initialValue={draft.roles[role].model}
+                onChangeText={(model) =>
+                  setDraft({
+                    ...draft,
+                    roles: { ...draft.roles, [role]: { ...draft.roles[role], model } },
+                  })
+                }
+              />
+            </View>
+          ))}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Carpetas">
+        <SettingsCard>
+          <SettingsInput
+            label="Raíz del harness"
+            hint="Bitácora en kb/, Bodega en artifacts/, estado en state/"
+            initialValue={draft.root}
+            onChangeText={(root) => setDraft({ ...draft, root: root.trim() })}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsCard>
+        <SettingsAction
+          label="Guardar cambios"
+          error={invalid ?? (settings.saveError ? String(settings.saveError) : null)}
+          actionLabel={settings.saving ? "Guardando…" : "Guardar"}
+          disabled={invalid !== null || settings.saving || revision === null}
+          onPress={async () => {
+            if (revision === null) return;
+            if (await settings.save(draft, revision)) {
+              setDraft(null);
+            }
+          }}
+        />
+      </SettingsCard>
+    </View>
+  );
+}
