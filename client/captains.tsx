@@ -27,7 +27,6 @@ import {
   relativeTime,
   shortName,
 } from "./overview";
-import type { Navigation } from "./tickets";
 
 export type OpenScreen = (input: PluginOpenScreenInput) => void;
 
@@ -66,13 +65,11 @@ export function CaptainCard({
   colors,
   captain,
   data,
-  navigation,
   openScreen,
 }: {
   colors: Colors;
   captain: CaptainOverview;
   data: Overview;
-  navigation: Navigation;
   openScreen: OpenScreen;
 }) {
   const styles = stylesFor(colors);
@@ -81,10 +78,10 @@ export function CaptainCard({
   const tickets = data.tickets.filter(
     (ticket) => ticket.captainId === captain.id && !CLOSED_TICKET_STATUSES.has(ticket.status),
   );
-  const agentId = captain.agentId;
-  const openChat = useCallback(() => {
-    if (agentId) navigation?.openAgent({ agentId });
-  }, [navigation, agentId]);
+  const openChat = useCallback(
+    () => openScreen({ screenId: "chat", params: { id: captain.id } }),
+    [openScreen, captain.id],
+  );
   const openDetail = useCallback(
     () => openScreen({ screenId: "captain", params: { id: captain.id } }),
     [openScreen, captain.id],
@@ -134,9 +131,7 @@ export function CaptainCard({
           <Stat colors={colors} label="en el Buzón" value={asks.length} />
         </View>
         <View style={styles.row}>
-          {navigation && agentId ? (
-            <Button colors={colors} label="Abrir chat" primary onPress={openChat} />
-          ) : null}
+          <Button colors={colors} label="Abrir chat" primary onPress={openChat} />
           <Button colors={colors} label="Detalle" onPress={openDetail} />
         </View>
       </Card>
@@ -297,12 +292,10 @@ function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => void }) 
 export function Captains({
   colors,
   data,
-  navigation,
   openScreen,
 }: {
   colors: Colors;
   data: Overview;
-  navigation: Navigation;
   openScreen: OpenScreen;
 }) {
   const styles = stylesFor(colors);
@@ -318,7 +311,6 @@ export function Captains({
             colors={colors}
             captain={captain}
             data={data}
-            navigation={navigation}
             openScreen={openScreen}
           />
         ))}

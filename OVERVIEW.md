@@ -12,7 +12,9 @@ decide desde el Buzón y es el único que ordena un merge.
 - **Capitán.** Un agente de Paseo por dominio con el perfil `captains-capitan`. Escribe su plan en
   la Bitácora, congela un contrato por ticket y lanza Marineros con `create_agent`. Es un agente de
   fondo: no aparece entre los hilos, sino en su propia sección de la barra lateral, con un personaje
-  animado que muestra si trabaja, espera o tiene algo en el Buzón. Al hacer clic se abre su chat.
+  animado que muestra si trabaja, espera o tiene algo en el Buzón, y su último mensaje. Al hacer
+  clic se abre su chat: burbujas, sin el detalle de herramientas, con los avisos del harness como
+  marcas. El detalle completo sigue en la vista normal del agente.
   Sus Marineros se lanzan con `background: false` y sí son hilos normales.
 - **Marineros.** Agentes de Paseo con el perfil `captains-marinero`: no lanzan agentes, no mergean
   y reportan con `report`, siempre con evidencia en la Bodega.

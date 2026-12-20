@@ -1,6 +1,5 @@
-import type { PluginIconProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { type ComponentType, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Platform, View } from "react-native";
 import { avatarFor } from "../shared/avatar";
 import type { AskView } from "../shared/rpc";
@@ -79,52 +78,4 @@ export function CaptainAvatar({ shape, color, state, size }: AvatarProps) {
   const still = useMemo(() => ({ svg: GrokBot.toSVG(shape, color, size) }), [shape, color, size]);
   if (Platform.OS !== "web") return <Icon icon={still} size={size} />;
   return <View ref={node} style={box} collapsable={false} />;
-}
-
-// Sidebar rows take an icon component, which must keep its identity across renders. Each Capitán
-// gets one component; it reads its current look from this store, which the sidebar fills.
-const looks = new Map<string, Look>();
-const listeners = new Set<() => void>();
-const icons = new Map<string, ComponentType<PluginIconProps>>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function sameLook(a: Look | undefined, b: Look) {
-  return a?.shape === b.shape && a.color === b.color && a.state === b.state;
-}
-
-export function publishLooks(next: ReadonlyMap<string, Look>) {
-  let changed = false;
-  for (const [id, look] of next) {
-    if (sameLook(looks.get(id), look)) continue;
-    looks.set(id, look);
-    changed = true;
-  }
-  if (changed) for (const listener of listeners) listener();
-}
-
-// The sidebar row draws its icon small; the character gets a little more room than a glyph.
-const SIDEBAR_SCALE = 1.4;
-
-export function captainIcon(captainId: string): ComponentType<PluginIconProps> {
-  const existing = icons.get(captainId);
-  if (existing) return existing;
-  function CaptainIcon({ size }: PluginIconProps) {
-    const look = useSyncExternalStore(subscribe, () => looks.get(captainId));
-    const big = Math.round(size * SIDEBAR_SCALE);
-    const frame = useMemo(() => ({ margin: (size - big) / 2 }), [size, big]);
-    if (!look) return null;
-    return (
-      <View style={frame}>
-        <CaptainAvatar shape={look.shape} color={look.color} state={look.state} size={big} />
-      </View>
-    );
-  }
-  icons.set(captainId, CaptainIcon);
-  return CaptainIcon;
 }

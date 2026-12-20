@@ -7,7 +7,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { type Avatar, avatarFor } from "../shared/avatar";
 import { type Overview, updateCaptainAvatarRpc } from "../shared/rpc";
 import { Buzon } from "./buzon";
-import { AvatarPicker } from "./captains";
+import { AvatarPicker, type OpenScreen } from "./captains";
 import { CaptainAvatar, lookFor, MOOD_LABELS } from "./character";
 import { Button, Card, Chip, type Colors, Empty, SectionTitle, stylesFor } from "./kit";
 import {
@@ -20,7 +20,7 @@ import {
   shortName,
   useOverview,
 } from "./overview";
-import { MarineroRow, type Navigation, TicketCard } from "./tickets";
+import { MarineroRow, TicketCard } from "./tickets";
 
 const local = StyleSheet.create({
   hero: { flexDirection: "row", alignItems: "center", gap: 20, flexWrap: "wrap" },
@@ -70,13 +70,13 @@ function CaptainHero({
   colors,
   captain,
   data,
-  navigation,
+  openScreen,
   compact,
 }: {
   colors: Colors;
   captain: CaptainOverview;
   data: Overview;
-  navigation: Navigation;
+  openScreen: OpenScreen;
   compact: boolean;
 }) {
   const styles = stylesFor(colors);
@@ -84,10 +84,10 @@ function CaptainHero({
   const edit = useCallback(() => setEditing(true), []);
   const done = useCallback(() => setEditing(false), []);
   const look = lookFor(captain, data.asks);
-  const agentId = captain.agentId;
-  const openChat = useCallback(() => {
-    if (agentId) navigation?.openAgent({ agentId });
-  }, [navigation, agentId]);
+  const openChat = useCallback(
+    () => openScreen({ screenId: "chat", params: { id: captain.id } }),
+    [openScreen, captain.id],
+  );
   return (
     <View style={styles.stack}>
       <View style={compact ? local.heroCompact : local.hero}>
@@ -108,9 +108,7 @@ function CaptainHero({
           </View>
         </View>
         <View style={styles.row}>
-          {navigation && agentId ? (
-            <Button colors={colors} label="Abrir chat" primary onPress={openChat} />
-          ) : null}
+          <Button colors={colors} label="Abrir chat" primary onPress={openChat} />
           <Button colors={colors} label="Cambiar personaje" onPress={edit} />
         </View>
       </View>
@@ -119,7 +117,13 @@ function CaptainHero({
   );
 }
 
-export function CaptainScreen({ theme, layout, params, navigation }: PluginScreenProps) {
+export function CaptainScreen({
+  theme,
+  layout,
+  params,
+  navigation,
+  openScreen,
+}: PluginScreenProps & { openScreen: OpenScreen }) {
   const { colors } = theme;
   const styles = stylesFor(colors);
   const overview = useOverview();
@@ -148,7 +152,7 @@ export function CaptainScreen({ theme, layout, params, navigation }: PluginScree
             colors={colors}
             captain={captain}
             data={data}
-            navigation={navigation}
+            openScreen={openScreen}
             compact={layout.compact}
           />
           <SectionTitle colors={colors}>Buzón · {asks.length}</SectionTitle>
@@ -187,4 +191,10 @@ export function CaptainScreen({ theme, layout, params, navigation }: PluginScree
       ) : null}
     </ScrollView>
   );
+}
+
+export function captainScreen(openScreen: OpenScreen) {
+  return function Captain(props: PluginScreenProps) {
+    return <CaptainScreen {...props} openScreen={openScreen} />;
+  };
 }

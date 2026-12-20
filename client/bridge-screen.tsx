@@ -76,9 +76,7 @@ function Body({
     case "buzon":
       return <Buzon colors={colors} data={data} />;
     case "capitanes":
-      return (
-        <Captains colors={colors} data={data} navigation={navigation} openScreen={openScreen} />
-      );
+      return <Captains colors={colors} data={data} openScreen={openScreen} />;
     case "tickets":
       return <Tickets colors={colors} data={data} navigation={navigation} />;
     case "consumo":
