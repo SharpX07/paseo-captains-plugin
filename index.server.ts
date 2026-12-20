@@ -1,15 +1,19 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { pruneBodega } from "./server/cleanup";
 import { Crew, type PaseoApi } from "./server/crew";
-import { start, status } from "./server/harness";
+import { start } from "./server/harness";
 import { registerHooks } from "./server/hooks";
-import { overview } from "./server/overview";
+import { overview, usageHistory } from "./server/overview";
+import { systemStatus } from "./server/system";
 import {
   answerAskRpc,
   createCaptainRpc,
   createTicketRpc,
+  markCaptainReadRpc,
   overviewRpc,
+  retireCaptainRpc,
   updateCaptainAvatarRpc,
+  usageHistoryRpc,
 } from "./shared/rpc";
 import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
@@ -58,7 +62,20 @@ export default function contribute(server: PluginServerContext) {
     .reconcileMergeAsks()
     .catch((error: unknown) => console.error("[captains] merge reconcile failed", error));
 
-  server.handle(statusRpc, async () => status(await current));
+  server.handle(statusRpc, async (_input, context) => {
+    remember(context.paseo);
+    return systemStatus(crew, context.paseo, await current);
+  });
+  server.handle(usageHistoryRpc, async (input) => usageHistory(crew, input.days));
+  server.handle(markCaptainReadRpc, async (input) => {
+    await crew.markCaptainRead(input.id, input.at);
+    return { ok: true };
+  });
+  server.handle(retireCaptainRpc, async (input, context) => {
+    remember(context.paseo);
+    await crew.retireCaptain(context.paseo, input.id);
+    return { ok: true };
+  });
   server.handle(overviewRpc, async (_input, context) => {
     remember(context.paseo);
     return overview(crew, context.paseo);

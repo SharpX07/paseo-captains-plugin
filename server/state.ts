@@ -131,6 +131,12 @@ const MIGRATIONS: string[] = [
   ALTER TABLE captains ADD COLUMN avatar_shape TEXT;
   ALTER TABLE captains ADD COLUMN avatar_color TEXT;
   `,
+  // read_at: the newest Capitán message Miguel has seen in its chat, for the unread dot.
+  // retired_at: Miguel retired the Capitán. Its row stays so old tickets and usage keep their owner.
+  `
+  ALTER TABLE captains ADD COLUMN read_at TEXT;
+  ALTER TABLE captains ADD COLUMN retired_at TEXT;
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -145,6 +151,8 @@ export interface Captain {
   wokenAt: string | null;
   avatarShape: string | null;
   avatarColor: string | null;
+  readAt: string | null;
+  retiredAt: string | null;
 }
 
 export const TICKET_STATUSES = [
@@ -327,6 +335,8 @@ function toCaptain(row: Row): Captain {
     wokenAt: strOrNull(row.woken_at),
     avatarShape: strOrNull(row.avatar_shape),
     avatarColor: strOrNull(row.avatar_color),
+    readAt: strOrNull(row.read_at),
+    retiredAt: strOrNull(row.retired_at),
   };
 }
 
@@ -475,6 +485,17 @@ export class State {
       .run(avatar.shape, avatar.color, id);
   }
 
+  // Only moves forward: an older read from another device does not bring back the dot.
+  markCaptainRead(id: string, at: string): void {
+    this.db
+      .prepare("UPDATE captains SET read_at = ? WHERE id = ? AND (read_at IS NULL OR read_at < ?)")
+      .run(at, id, at);
+  }
+
+  retireCaptain(id: string): void {
+    this.db.prepare("UPDATE captains SET retired_at = ? WHERE id = ?").run(now(), id);
+  }
+
   setCaptainAgent(id: string, agentId: string): void {
     this.db.prepare("UPDATE captains SET agent_id = ? WHERE id = ?").run(agentId, id);
   }
@@ -491,10 +512,13 @@ export class State {
     return row ? toCaptain(row) : null;
   }
 
+  // Serving Capitanes. captain(id) still finds a retired one, for the tickets it owned.
   captains(): Captain[] {
-    return (this.db.prepare("SELECT * FROM captains ORDER BY created_at").all() as Row[]).map(
-      toCaptain,
-    );
+    return (
+      this.db
+        .prepare("SELECT * FROM captains WHERE retired_at IS NULL ORDER BY created_at")
+        .all() as Row[]
+    ).map(toCaptain);
   }
 
   // Tickets
@@ -975,6 +999,27 @@ export class State {
       )
       .all(since) as Row[];
     return rows.map((row) => ({
+      captainId: strOrNull(row.captain_id),
+      role: str(row.role),
+      turns: Number(row.turns),
+      inputTokens: Number(row.input_tokens ?? 0),
+      outputTokens: Number(row.output_tokens ?? 0),
+      costUsd: Number(row.cost_usd ?? 0),
+    }));
+  }
+
+  // Totals per local day, captain and role since `since`, for the consumption chart.
+  usageByDay(since: string): (UsageTotals & { day: string })[] {
+    const rows = this.db
+      .prepare(
+        `SELECT date(at, 'localtime') AS day, captain_id, role, COUNT(*) AS turns,
+          SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+          SUM(cost_usd) AS cost_usd
+          FROM usage WHERE at >= ? GROUP BY day, captain_id, role ORDER BY day`,
+      )
+      .all(since) as Row[];
+    return rows.map((row) => ({
+      day: str(row.day),
       captainId: strOrNull(row.captain_id),
       role: str(row.role),
       turns: Number(row.turns),

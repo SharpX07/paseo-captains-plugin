@@ -1,6 +1,6 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
-import { TextInput } from "@getpaseo/plugin/client/ui";
-import { type ReactNode, useCallback } from "react";
+import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
+import { type ReactNode, useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export type Colors = PluginScreenProps["theme"]["colors"];
@@ -187,6 +187,76 @@ function buildStyles(c: Colors) {
       fontSize: 14,
       minHeight: 96,
       textAlignVertical: "top",
+    },
+
+    tiles: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+    tile: {
+      flexGrow: 1,
+      flexBasis: 150,
+      padding: 14,
+      borderRadius: 12,
+      backgroundColor: c.surface1,
+      borderWidth: 1,
+      borderColor: c.border,
+      gap: 4,
+    },
+    tileTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+    tileLabel: { color: c.foregroundMuted, fontSize: 12, fontWeight: "500" },
+    tileValue: { color: c.foreground, fontSize: 24, fontWeight: "700", letterSpacing: -0.3 },
+    tileHint: { color: c.foregroundMuted, fontSize: 11 },
+
+    meterTrack: { height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: c.surface2 },
+    meterFill: { height: 6, borderRadius: 3 },
+
+    iconButton: {
+      width: 32,
+      height: 32,
+      borderRadius: 8,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iconButtonHover: {
+      width: 32,
+      height: 32,
+      borderRadius: 8,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surface2,
+    },
+
+    panel: {
+      borderRadius: 12,
+      backgroundColor: c.surface1,
+      borderWidth: 1,
+      borderColor: c.border,
+      overflow: "hidden",
+    },
+    panelHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
+    },
+    panelBody: { padding: 16, gap: 12 },
+    listRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      borderTopWidth: 1,
+      borderTopColor: c.border,
+    },
+    listRowFirst: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
     },
 
     swatch: { padding: 4, borderRadius: 10, borderWidth: 2, borderColor: "transparent" },
@@ -394,4 +464,134 @@ export function Empty({ colors, title, hint }: { colors: Colors; title: string; 
 
 export function SectionTitle({ colors, children }: { colors: Colors; children: ReactNode }) {
   return <Text style={stylesFor(colors).sectionTitle}>{children}</Text>;
+}
+
+// A headline number: the label on top, the value large, an optional hint below.
+export function Tile({
+  colors,
+  label,
+  value,
+  hint,
+  icon,
+  tone,
+}: {
+  colors: Colors;
+  label: string;
+  value: string;
+  hint?: string;
+  icon?: string;
+  tone?: Tone;
+}) {
+  const styles = stylesFor(colors);
+  return (
+    <View style={styles.tile}>
+      <View style={styles.tileTop}>
+        {icon ? (
+          <Icon
+            name={icon}
+            size={14}
+            color={tone ? toneColor(colors, tone) : colors.foregroundMuted}
+          />
+        ) : null}
+        <Text style={styles.tileLabel} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      <Text style={styles.tileValue} numberOfLines={1}>
+        {value}
+      </Text>
+      {hint ? (
+        <Text style={styles.tileHint} numberOfLines={2}>
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const fillStyles = new Map<string, { width: `${number}%`; backgroundColor: string }>();
+function fillFor(percent: number, color: string) {
+  const key = `${percent}:${color}`;
+  let style = fillStyles.get(key);
+  if (!style) {
+    style = { width: `${percent}%`, backgroundColor: color };
+    fillStyles.set(key, style);
+  }
+  return style;
+}
+
+// A thin bar filled to `ratio` (0..1).
+export function Meter({ colors, ratio, tone }: { colors: Colors; ratio: number; tone?: Tone }) {
+  const styles = stylesFor(colors);
+  const percent = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+  const fill = StyleSheet.compose(
+    styles.meterFill,
+    fillFor(percent, toneColor(colors, tone ?? "accent")),
+  );
+  return (
+    <View style={styles.meterTrack}>
+      <View style={fill} />
+    </View>
+  );
+}
+
+export function IconButton({
+  colors,
+  icon,
+  label,
+  onPress,
+}: {
+  colors: Colors;
+  icon: string;
+  label: string;
+  onPress: () => void;
+}) {
+  const styles = stylesFor(colors);
+  const [hovered, setHovered] = useState(false);
+  const enter = useCallback(() => setHovered(true), []);
+  const leave = useCallback(() => setHovered(false), []);
+  return (
+    <View onPointerEnter={enter} onPointerLeave={leave}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        style={hovered ? styles.iconButtonHover : styles.iconButton}
+      >
+        <Icon name={icon} size={16} color={hovered ? colors.foreground : colors.foregroundMuted} />
+      </Pressable>
+    </View>
+  );
+}
+
+// A bordered block with a title row and a body, for dashboard sections. The optional action is a
+// plain button at the end of the title row.
+export function Panel({
+  colors,
+  title,
+  actionLabel,
+  onAction,
+  children,
+  flush,
+}: {
+  colors: Colors;
+  title: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  children: ReactNode;
+  // True when the children are list rows that bring their own padding.
+  flush?: boolean;
+}) {
+  const styles = stylesFor(colors);
+  return (
+    <View style={styles.panel}>
+      <View style={styles.panelHeader}>
+        <Text style={styles.title}>{title}</Text>
+        {actionLabel && onAction ? (
+          <Button colors={colors} label={actionLabel} onPress={onAction} />
+        ) : null}
+      </View>
+      {flush ? children : <View style={styles.panelBody}>{children}</View>}
+    </View>
+  );
 }

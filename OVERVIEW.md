@@ -6,7 +6,7 @@ decide desde el Buzón y es el único que ordena un merge.
 
 ## Cómo funciona
 
-- **Tickets.** Entran por la pantalla Capitanes, con un Capitán elegido o sin él. Sin Capitán, el
+- **Tickets.** Entran por la pestaña Tickets del Puente, con un Capitán elegido o sin él. Sin Capitán, el
   Práctico decide: primero por reglas (etiqueta, dominio en el texto) y, si no alcanzan, con un
   agente corto. Si un dominio tiene varios Capitanes, el ticket va al menos cargado.
 - **Capitán.** Un agente de Paseo por dominio con el perfil `captains-capitan`. Escribe su plan en
@@ -14,14 +14,18 @@ decide desde el Buzón y es el único que ordena un merge.
   fondo: no aparece entre los hilos, sino en su propia sección de la barra lateral, con un personaje
   animado que muestra si trabaja, espera o tiene algo en el Buzón, y su último mensaje. Al hacer
   clic se abre su chat: burbujas, sin el detalle de herramientas, con los avisos del harness como
-  marcas. El detalle completo sigue en la vista normal del agente.
+  marcas. El detalle completo sigue en la vista normal del agente. Una bolita marca el chat con un
+  mensaje del Capitán que no has abierto; lo leído se guarda en el estado, así que vale para todos
+  tus dispositivos. En sus ajustes cambias su personaje, modelo, razonamiento y modo, o lo das de
+  baja: se archiva su agente y su historial se conserva. No se da de baja con tickets abiertos ni
+  con Marineros trabajando.
   Sus Marineros se lanzan con `background: false` y sí son hilos normales.
 - **Marineros.** Agentes de Paseo con el perfil `captains-marinero`: no lanzan agentes, no mergean
   y reportan con `report`, siempre con evidencia en la Bodega.
 - **Capitanía.** Rechaza en código la creación de un Marinero por concurrencia, presupuesto
   (tokens, US$ o ejecuciones), modelo no permitido o falta de memoria o disco. La concurrencia
-  cuenta los Marineros trabajando en esta máquina y los Capitanes que están en un turno; un
-  Capitán inactivo no cuenta.
+  cuenta los Marineros y los Capitanes que Paseo ve en un turno en esta máquina; uno detenido no
+  cuenta, aunque su hilo siga ahí. La pestaña Sistema del Puente muestra lo que mide.
 - **Estaciones.** Un host conectado a este daemon (`paseo host`) con la metadata
   `captains.station=true` recibe Marineros: el Capitán los lanza con `marinero_estacion` y les
   escribe con `marinero_estacion_enviar`. La estación no necesita el plugin. El plugin de aquí pone

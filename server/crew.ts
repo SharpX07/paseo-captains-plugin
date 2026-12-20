@@ -282,6 +282,45 @@ export class Crew {
     return state.captain(id)!;
   }
 
+  async markCaptainRead(id: string, at: string) {
+    const state = await this.state();
+    if (!state.captain(id)) throw new CrewError(`No existe el Capitán ${id}`);
+    state.markCaptainRead(id, at);
+  }
+
+  // Miguel retires a Capitán by hand. It must have nothing in flight: no open ticket and no
+  // Marinero still working. Its agent is archived; its row stays for the history it owns.
+  async retireCaptain(paseo: PaseoApi, id: string) {
+    const state = await this.state();
+    const captain = state.captain(id);
+    if (!captain || captain.retiredAt) throw new CrewError(`No existe el Capitán ${id}`);
+    const open = state
+      .tickets()
+      .filter((ticket) => ticket.captainId === id && !CLOSED_STATUSES.has(ticket.status));
+    if (open.length > 0) {
+      throw new CrewError(
+        `${id} tiene ${open.length} tickets abiertos (${open.map((ticket) => ticket.id).join(", ")}). Ciérralos o reasígnalos antes de darlo de baja.`,
+      );
+    }
+    const working = state.busyMarinerosOf(id);
+    if (working.length > 0) {
+      throw new CrewError(
+        `${id} tiene ${working.length} Marineros trabajando. Espera a que terminen.`,
+      );
+    }
+    if (captain.agentId) {
+      await paseo.agents
+        .ref(captain.agentId)
+        .archive()
+        .catch((error: unknown) => {
+          throw new CrewError(
+            `No pude archivar el agente de ${id}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+    }
+    state.retireCaptain(id);
+  }
+
   async captainPromptFor(captain: Captain) {
     const layout = await this.layout();
     const settings = await this.deps.settings();

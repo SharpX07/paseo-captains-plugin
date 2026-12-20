@@ -18,7 +18,7 @@ import { ChatControls } from "./chat-controls";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, type Look, lookFor, MOOD_LABELS } from "./character";
 import type { Colors } from "./kit";
-import { type CaptainOverview, errorText, shortName, useOverview } from "./overview";
+import { type CaptainOverview, errorText, shortName, useMarkRead, useOverview } from "./overview";
 import { type ChatPermission, useChat } from "./use-chat";
 
 const AVATAR = 30;
@@ -354,6 +354,7 @@ function Header({
   look,
   running,
   onDetail,
+  onSettings,
   onRaw,
 }: {
   styles: Styles;
@@ -362,6 +363,7 @@ function Header({
   look: Look;
   running: boolean;
   onDetail: () => void;
+  onSettings: () => void;
   onRaw: (() => void) | null;
 }) {
   const state = running && look.state === "idle" ? "working" : look.state;
@@ -393,6 +395,14 @@ function Header({
         style={styles.iconButton}
       >
         <Icon name="Info" size={18} color={colors.foregroundMuted} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Configurar el Capitán"
+        onPress={onSettings}
+        style={styles.iconButton}
+      >
+        <Icon name="Settings2" size={18} color={colors.foregroundMuted} />
       </Pressable>
     </View>
   );
@@ -592,9 +602,14 @@ function CaptainChat({
 }) {
   const styles = chatStyles(colors);
   const chat = useChat(captain.agentId);
+  useMarkRead(captain, chat.lastCaptainAt);
   const agentId = captain.agentId;
   const onDetail = useCallback(
     () => openScreen({ screenId: "captain", params: { id: captain.id } }),
+    [openScreen, captain.id],
+  );
+  const onSettings = useCallback(
+    () => openScreen({ screenId: "captain", params: { id: captain.id, tab: "ajustes" } }),
     [openScreen, captain.id],
   );
   const toast = useToast();
@@ -623,6 +638,7 @@ function CaptainChat({
         look={look}
         running={chat.running}
         onDetail={onDetail}
+        onSettings={onSettings}
         onRaw={onRaw}
       />
       <Transcript

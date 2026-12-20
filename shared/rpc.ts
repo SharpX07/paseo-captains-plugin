@@ -23,6 +23,8 @@ export const captainSchema = z.object({
   wokenAt: z.string().nullable().optional(),
   avatarShape: z.string().nullable().optional(),
   avatarColor: z.string().nullable().optional(),
+  // The newest Capitán message Miguel has seen in its chat.
+  readAt: z.string().nullable().optional(),
 });
 
 const avatarShape = z.enum(AVATAR_SHAPES);
@@ -118,6 +120,27 @@ export const updateCaptainAvatarRpc = defineRpc({
   name: "captains.captain.avatar.update",
   input: z.object({ id: z.string(), shape: avatarShape, color: avatarColor }),
   output: captainSchema,
+});
+
+export const markCaptainReadRpc = defineRpc({
+  name: "captains.captain.read.update",
+  input: z.object({ id: z.string(), at: z.string() }),
+  output: z.object({ ok: z.boolean() }),
+});
+
+export const retireCaptainRpc = defineRpc({
+  name: "captains.captain.retire",
+  input: z.object({ id: z.string() }),
+  output: z.object({ ok: z.boolean() }),
+});
+
+export const usageHistoryRpc = defineRpc({
+  name: "captains.usage.history",
+  input: z.object({ days: z.number().int().min(1).max(90) }),
+  output: z.object({
+    days: z.array(z.string()),
+    rows: z.array(usageSchema.extend({ day: z.string() })),
+  }),
 });
 
 export const createTicketRpc = defineRpc({

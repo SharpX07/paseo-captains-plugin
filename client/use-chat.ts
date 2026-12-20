@@ -137,8 +137,20 @@ export function useChat(agentId: string | null) {
   );
 
   const rows = useMemo(() => buildChat(page?.entries ?? [], pending), [page, pending]);
+  // When the Capitán last wrote, for the sidebar's unread dot.
+  const lastCaptainAt = useMemo(() => {
+    const entries = page?.entries ?? [];
+    for (const entry of entries.toReversed()) {
+      const text = entry.item.text;
+      if (entry.item.type === "assistant_message" && typeof text === "string" && text.trim()) {
+        return entry.timestamp;
+      }
+    }
+    return null;
+  }, [page]);
   return {
     rows,
+    lastCaptainAt,
     loaded: page !== null,
     running: page?.running ?? false,
     error,

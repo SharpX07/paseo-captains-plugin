@@ -1,22 +1,24 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { ExternalLink, useToast } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
-import { Text, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { createTicketRpc, type MarineroView, type Overview, type TicketView } from "../shared/rpc";
 import { CaptainAvatar, lookFor } from "./character";
 import {
   Button,
-  Card,
   Chip,
   Choice,
   type Colors,
   Empty,
   Field,
+  Panel,
   SectionTitle,
+  Segment,
   stylesFor,
   type Tone,
+  toneColor,
 } from "./kit";
 import {
   CLOSED_TICKET_STATUSES,
@@ -41,6 +43,22 @@ const TICKET_TONES: Record<string, Tone> = {
   descartado: "neutral",
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  triaje: "En triaje",
+  nuevo: "Nuevo",
+  planificando: "Planificando",
+  ejecutando: "Ejecutando",
+  verificando: "Verificando",
+  pr_abierto: "PR abierto",
+  mergeando: "Mergeando",
+  bloqueado: "Bloqueado",
+  hecho: "Hecho",
+  descartado: "Descartado",
+};
+
+// The road a ticket travels. Bloqueado and descartado are off it.
+const STAGES = ["nuevo", "planificando", "ejecutando", "verificando", "pr_abierto", "hecho"];
+
 const MARINERO_TONES: Record<string, Tone> = {
   trabajando: "accent",
   hecho: "success",
@@ -49,8 +67,84 @@ const MARINERO_TONES: Record<string, Tone> = {
   sin_reporte: "danger",
 };
 
-function statusLabel(status: string) {
-  return status.replace(/_/g, " ");
+const MARINERO_LABELS: Record<string, string> = {
+  trabajando: "Trabajando",
+  hecho: "Terminó",
+  bloqueado: "Bloqueado",
+  cambio_contrato: "Pide cambio de contrato",
+  sin_reporte: "Sin reporte",
+};
+
+const local = StyleSheet.create({
+  row: { paddingVertical: 12, paddingHorizontal: 16, gap: 6 },
+  rowDivided: { paddingVertical: 12, paddingHorizontal: 16, gap: 6, borderTopWidth: 1 },
+  top: { flexDirection: "row", alignItems: "center", gap: 10 },
+  titleText: { flexShrink: 1 },
+  meta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 6 },
+  metaItem: { flexDirection: "row", alignItems: "center", gap: 4 },
+  details: { paddingTop: 8, gap: 12 },
+  stepper: { flexDirection: "row", alignItems: "center", gap: 4 },
+  step: { flex: 1, height: 4, borderRadius: 2 },
+  stepLabels: { flexDirection: "row", justifyContent: "space-between" },
+  toolbar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+  spacer: { flex: 1 },
+  marinero: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 },
+  formGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  formCell: { flexGrow: 1, flexBasis: 220 },
+});
+
+const fills = new Map<string, { backgroundColor: string }>();
+function fill(color: string) {
+  let style = fills.get(color);
+  if (!style) {
+    style = { backgroundColor: color };
+    fills.set(color, style);
+  }
+  return style;
+}
+
+const borders = new Map<string, { borderTopColor: string }>();
+function divider(color: string) {
+  let style = borders.get(color);
+  if (!style) {
+    style = { borderTopColor: color };
+    borders.set(color, style);
+  }
+  return style;
+}
+
+export function statusLabel(status: string) {
+  return STATUS_LABELS[status] ?? status.replace(/_/g, " ");
+}
+
+export function StatusChip({ colors, status }: { colors: Colors; status: string }) {
+  return (
+    <Chip colors={colors} label={statusLabel(status)} tone={TICKET_TONES[status] ?? "neutral"} />
+  );
+}
+
+function Stepper({ colors, status }: { colors: Colors; status: string }) {
+  const styles = stylesFor(colors);
+  const at = STAGES.indexOf(status === "mergeando" ? "pr_abierto" : status);
+  if (at < 0) return null;
+  const done = toneColor(colors, status === "hecho" ? "success" : "accent");
+  return (
+    <View style={styles.stackTight}>
+      <View style={local.stepper}>
+        {STAGES.map((stage, index) => (
+          <View
+            key={stage}
+            style={StyleSheet.compose(local.step, fill(index <= at ? done : colors.surface2))}
+          />
+        ))}
+      </View>
+      <View style={local.stepLabels}>
+        <Text style={styles.muted}>Nuevo</Text>
+        <Text style={styles.muted}>{statusLabel(STAGES[at])}</Text>
+        <Text style={styles.muted}>Hecho</Text>
+      </View>
+    </View>
+  );
 }
 
 export function MarineroRow({
@@ -72,14 +166,10 @@ export function MarineroRow({
     [navigation, marinero.agentId, marinero.serverId],
   );
   return (
-    <View style={styles.rowBetween}>
+    <View style={local.marinero}>
+      <Icon name="Bot" size={16} color={colors.foregroundMuted} />
       <View style={styles.grow}>
         <View style={styles.row}>
-          <Chip
-            colors={colors}
-            label={statusLabel(marinero.status)}
-            tone={MARINERO_TONES[marinero.status] ?? "neutral"}
-          />
           <Text style={styles.body} numberOfLines={1}>
             {marinero.title ?? `Marinero ${marinero.agentId.slice(0, 8)}`}
           </Text>
@@ -91,46 +181,37 @@ export function MarineroRow({
           </Text>
         ) : null}
       </View>
-      {navigation ? <Button colors={colors} label="Abrir chat" onPress={open} /> : null}
+      <Chip
+        colors={colors}
+        label={MARINERO_LABELS[marinero.status] ?? marinero.status}
+        tone={MARINERO_TONES[marinero.status] ?? "neutral"}
+      />
+      {navigation ? <Button colors={colors} label="Abrir" onPress={open} /> : null}
     </View>
   );
 }
 
-export function TicketCard({
+function TicketDetails({
   colors,
   ticket,
-  data,
+  crew,
   navigation,
 }: {
   colors: Colors;
   ticket: TicketView;
-  data: Overview;
+  crew: MarineroView[];
   navigation: Navigation;
 }) {
   const styles = stylesFor(colors);
-  const captain = data.captains.find((item) => item.id === ticket.captainId);
-  const crew = data.marineros.filter((marinero) => marinero.ticketId === ticket.id);
   return (
-    <Card colors={colors}>
-      <View style={styles.rowBetween}>
-        <View style={styles.rowWrap}>
-          <Chip
-            colors={colors}
-            label={statusLabel(ticket.status)}
-            tone={TICKET_TONES[ticket.status] ?? "neutral"}
-          />
-          <Text style={styles.mono}>{ticket.id}</Text>
-          {ticket.kind === "spike" ? <Chip colors={colors} label="spike" /> : null}
-        </View>
-        <View style={styles.row}>
-          {captain ? <CaptainAvatar {...lookFor(captain, data.asks)} size={22} /> : null}
-          <Text style={styles.muted}>
-            {captain ? shortName(captain.id) : "sin Capitán"} · {relativeTime(ticket.updatedAt)}
-          </Text>
-        </View>
-      </View>
-      <Text style={styles.title}>{ticket.title}</Text>
+    <View style={local.details}>
+      <Stepper colors={colors} status={ticket.status} />
       {ticket.summary ? <Text style={styles.body}>{ticket.summary}</Text> : null}
+      {!ticket.summary && ticket.body ? (
+        <Text style={styles.muted} numberOfLines={6}>
+          {ticket.body}
+        </Text>
+      ) : null}
       {ticket.inspection ? (
         <View style={styles.callout}>
           <Text style={styles.sectionTitle}>
@@ -139,13 +220,11 @@ export function TicketCard({
           {ticket.inspection.summary ? (
             <Text style={styles.body}>{ticket.inspection.summary}</Text>
           ) : null}
-          {ticket.inspection.reportPath ? (
-            <Text style={styles.mono}>{ticket.inspection.reportPath}</Text>
-          ) : null}
         </View>
       ) : null}
       {ticket.prs.length > 0 ? (
         <View style={styles.stackTight}>
+          <SectionTitle colors={colors}>Pull requests</SectionTitle>
           {ticket.prs.map((pr) => (
             <ExternalLink key={pr.url} href={pr.url}>
               <Text style={styles.link}>{pr.title ?? pr.url}</Text>
@@ -155,7 +234,7 @@ export function TicketCard({
       ) : null}
       {crew.length > 0 ? (
         <View style={styles.stackTight}>
-          <SectionTitle colors={colors}>Marineros</SectionTitle>
+          <SectionTitle colors={colors}>Marineros · {crew.length}</SectionTitle>
           {crew.map((marinero) => (
             <MarineroRow
               key={marinero.agentId}
@@ -166,9 +245,118 @@ export function TicketCard({
           ))}
         </View>
       ) : null}
-    </Card>
+    </View>
   );
 }
+
+function TicketMeta({
+  colors,
+  ticket,
+  data,
+  crew,
+  showCaptain,
+}: {
+  colors: Colors;
+  ticket: TicketView;
+  data: Overview;
+  crew: MarineroView[];
+  showCaptain: boolean;
+}) {
+  const styles = stylesFor(colors);
+  const captain = showCaptain ? data.captains.find((item) => item.id === ticket.captainId) : null;
+  const working = crew.filter((marinero) => marinero.status === "trabajando").length;
+  return (
+    <View style={local.meta}>
+      <StatusChip colors={colors} status={ticket.status} />
+      <Text style={styles.mono}>{ticket.id}</Text>
+      {ticket.kind === "spike" ? <Chip colors={colors} label="spike" /> : null}
+      {captain ? (
+        <View style={local.metaItem}>
+          <CaptainAvatar {...lookFor(captain, data.asks)} size={18} />
+          <Text style={styles.muted}>{shortName(captain.id)}</Text>
+        </View>
+      ) : null}
+      {crew.length > 0 ? (
+        <View style={local.metaItem}>
+          <Icon name="Bot" size={13} color={colors.foregroundMuted} />
+          <Text style={styles.muted}>
+            {working > 0 ? `${working} trabajando` : `${crew.length} Marineros`}
+          </Text>
+        </View>
+      ) : null}
+      {ticket.prs.length > 0 ? (
+        <View style={local.metaItem}>
+          <Icon name="GitPullRequest" size={13} color={colors.foregroundMuted} />
+          <Text style={styles.muted}>{ticket.prs.length}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+// One ticket as a list row: title and status up front, details on press.
+export function TicketRow({
+  colors,
+  ticket,
+  data,
+  navigation,
+  first,
+  showCaptain = true,
+}: {
+  colors: Colors;
+  ticket: TicketView;
+  data: Overview;
+  navigation: Navigation;
+  first: boolean;
+  showCaptain?: boolean;
+}) {
+  const styles = stylesFor(colors);
+  const [open, setOpen] = useState(false);
+  const toggle = useCallback(() => setOpen((current) => !current), []);
+  const crew = useMemo(
+    () =>
+      data.marineros.filter((marinero) => marinero.ticketId === ticket.id && !marinero.archivedAt),
+    [data.marineros, ticket.id],
+  );
+  const rowStyle = first ? local.row : StyleSheet.compose(local.rowDivided, divider(colors.border));
+  return (
+    <View style={rowStyle}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${ticket.id}: ${ticket.title}`}
+        accessibilityState={open ? EXPANDED : COLLAPSED}
+        onPress={toggle}
+      >
+        <View style={local.top}>
+          <View style={styles.grow}>
+            <Text style={styles.title} numberOfLines={open ? undefined : 1}>
+              {ticket.title}
+            </Text>
+          </View>
+          <Text style={styles.muted}>{relativeTime(ticket.updatedAt)}</Text>
+          <Icon
+            name={open ? "ChevronUp" : "ChevronDown"}
+            size={14}
+            color={colors.foregroundMuted}
+          />
+        </View>
+        <TicketMeta
+          colors={colors}
+          ticket={ticket}
+          data={data}
+          crew={crew}
+          showCaptain={showCaptain}
+        />
+      </Pressable>
+      {open ? (
+        <TicketDetails colors={colors} ticket={ticket} crew={crew} navigation={navigation} />
+      ) : null}
+    </View>
+  );
+}
+
+const EXPANDED = { expanded: true };
+const COLLAPSED = { expanded: false };
 
 type Kind = "ticket" | "spike";
 const PRACTICO = "";
@@ -218,54 +406,64 @@ function NewTicketForm({
   });
   const submit = useCallback(() => mutate(), [mutate]);
   return (
-    <Card colors={colors}>
-      <Text style={styles.title}>Nuevo ticket</Text>
-      <View style={styles.rowWrap}>
-        <Choice
-          colors={colors}
-          label="Ticket: termina en PR"
-          value="ticket"
-          onChoose={setKind}
-          primary={kind === "ticket"}
-        />
-        <Choice
-          colors={colors}
-          label="Spike: termina en RFC"
-          value="spike"
-          onChoose={setKind}
-          primary={kind === "spike"}
-        />
-      </View>
-      <SectionTitle colors={colors}>Para</SectionTitle>
-      <View style={styles.rowWrap}>
-        <Choice
-          colors={colors}
-          label="Que decida el Práctico"
-          value={PRACTICO}
-          onChoose={setCaptainId}
-          primary={captainId === PRACTICO}
-        />
-        {data.captains.map((captain) => (
+    <Panel colors={colors} title="Nuevo ticket">
+      <View style={styles.stackTight}>
+        <SectionTitle colors={colors}>Tipo</SectionTitle>
+        <View style={styles.rowWrap}>
           <Choice
-            key={captain.id}
             colors={colors}
-            label={shortName(captain.id)}
-            value={captain.id}
-            onChoose={setCaptainId}
-            primary={captain.id === captainId}
+            label="Ticket · termina en PR"
+            value="ticket"
+            onChoose={setKind}
+            primary={kind === "ticket"}
           />
-        ))}
+          <Choice
+            colors={colors}
+            label="Spike · termina en RFC"
+            value="spike"
+            onChoose={setKind}
+            primary={kind === "spike"}
+          />
+        </View>
       </View>
-      <Field colors={colors} label="Id" value={id} onChangeText={setId} placeholder="ENG-412" />
+      <View style={styles.stackTight}>
+        <SectionTitle colors={colors}>Para</SectionTitle>
+        <View style={styles.rowWrap}>
+          <Choice
+            colors={colors}
+            label="Que decida el Práctico"
+            value={PRACTICO}
+            onChoose={setCaptainId}
+            primary={captainId === PRACTICO}
+          />
+          {data.captains.map((captain) => (
+            <Choice
+              key={captain.id}
+              colors={colors}
+              label={shortName(captain.id)}
+              value={captain.id}
+              onChoose={setCaptainId}
+              primary={captain.id === captainId}
+            />
+          ))}
+        </View>
+      </View>
+      <View style={local.formGrid}>
+        <View style={local.formCell}>
+          <Field colors={colors} label="Id" value={id} onChangeText={setId} placeholder="ENG-412" />
+        </View>
+        <View style={local.formCell}>
+          <Field
+            colors={colors}
+            label="Etiquetas"
+            value={labels}
+            onChangeText={setLabels}
+            placeholder="Separadas por comas"
+          />
+        </View>
+      </View>
       <Field colors={colors} label="Título" value={title} onChangeText={setTitle} />
       <Field colors={colors} label="Descripción" value={body} onChangeText={setBody} multiline />
-      <Field
-        colors={colors}
-        label="Etiquetas"
-        value={labels}
-        onChangeText={setLabels}
-        placeholder="Separadas por comas"
-      />
       <View style={styles.row}>
         <Button
           colors={colors}
@@ -276,7 +474,101 @@ function NewTicketForm({
         />
         <Button colors={colors} label="Cancelar" onPress={onDone} />
       </View>
-    </Card>
+    </Panel>
+  );
+}
+
+export function TicketList({
+  colors,
+  tickets,
+  data,
+  navigation,
+  showCaptain = true,
+}: {
+  colors: Colors;
+  tickets: readonly TicketView[];
+  data: Overview;
+  navigation: Navigation;
+  showCaptain?: boolean;
+}) {
+  const styles = stylesFor(colors);
+  return (
+    <View style={styles.panel}>
+      {tickets.map((ticket, index) => (
+        <TicketRow
+          key={ticket.id}
+          colors={colors}
+          ticket={ticket}
+          data={data}
+          navigation={navigation}
+          first={index === 0}
+          showCaptain={showCaptain}
+        />
+      ))}
+    </View>
+  );
+}
+
+const FILTERS = [
+  { id: "open", label: "En curso" },
+  { id: "blocked", label: "Bloqueados" },
+  { id: "closed", label: "Cerrados" },
+  { id: "all", label: "Todos" },
+] as const;
+type Filter = (typeof FILTERS)[number]["id"];
+const ALL_CAPTAINS = "";
+
+function matches(filter: Filter, ticket: TicketView) {
+  const closed = CLOSED_TICKET_STATUSES.has(ticket.status);
+  switch (filter) {
+    case "open":
+      return !closed;
+    case "blocked":
+      return ticket.status === "bloqueado";
+    case "closed":
+      return closed;
+    default:
+      return true;
+  }
+}
+
+export function newestFirst(a: TicketView, b: TicketView) {
+  return b.updatedAt.localeCompare(a.updatedAt);
+}
+
+function CaptainFilter({
+  colors,
+  data,
+  value,
+  onChange,
+}: {
+  colors: Colors;
+  data: Overview;
+  value: string;
+  onChange: (captainId: string) => void;
+}) {
+  const styles = stylesFor(colors);
+  if (data.captains.length < 2) return null;
+  return (
+    <View style={styles.rowWrap}>
+      <Choice
+        colors={colors}
+        label="Todos los Capitanes"
+        value={ALL_CAPTAINS}
+        onChoose={onChange}
+        primary={value === ALL_CAPTAINS}
+      />
+      {data.captains.map((captain) => (
+        <Choice
+          key={captain.id}
+          colors={colors}
+          label={shortName(captain.id)}
+          value={captain.id}
+          onChoose={onChange}
+          primary={captain.id === value}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -291,45 +583,57 @@ export function Tickets({
 }) {
   const styles = stylesFor(colors);
   const [composing, setComposing] = useState(false);
+  const [filter, setFilter] = useState<Filter>("open");
+  const [captainId, setCaptainId] = useState(ALL_CAPTAINS);
   const compose = useCallback(() => setComposing(true), []);
   const close = useCallback(() => setComposing(false), []);
-  const active = data.tickets.filter((ticket) => !CLOSED_TICKET_STATUSES.has(ticket.status));
-  const closed = data.tickets.filter((ticket) => CLOSED_TICKET_STATUSES.has(ticket.status));
   if (data.captains.length === 0) {
     return <Empty colors={colors} title="Sin Capitanes" hint="Primero da de alta un Capitán." />;
   }
+  const mine = data.tickets.filter((ticket) => !captainId || ticket.captainId === captainId);
+  const shown = mine.filter((ticket) => matches(filter, ticket)).sort(newestFirst);
+  const blocked = mine.filter((ticket) => matches("blocked", ticket)).length;
   return (
     <View style={styles.stack}>
-      {composing ? (
-        <NewTicketForm colors={colors} data={data} onDone={close} />
-      ) : (
-        <View style={styles.row}>
-          <Button colors={colors} label="Nuevo ticket" primary onPress={compose} />
+      <View style={local.toolbar}>
+        <View accessibilityRole="tablist" style={styles.segments}>
+          {FILTERS.map((item) => (
+            <Segment
+              key={item.id}
+              colors={colors}
+              label={item.label}
+              value={item.id}
+              active={item.id === filter}
+              count={item.id === "blocked" ? blocked : 0}
+              urgent
+              onChoose={setFilter}
+            />
+          ))}
         </View>
+        <View style={local.spacer} />
+        {composing ? null : (
+          <Button colors={colors} label="Nuevo ticket" primary onPress={compose} />
+        )}
+      </View>
+      <CaptainFilter colors={colors} data={data} value={captainId} onChange={setCaptainId} />
+      {composing ? <NewTicketForm colors={colors} data={data} onDone={close} /> : null}
+      {shown.length === 0 ? (
+        <Empty
+          colors={colors}
+          title="Ningún ticket aquí"
+          hint={
+            filter === "open" ? "Crea uno o espera a que llegue de Linear o GitHub." : undefined
+          }
+        />
+      ) : (
+        <TicketList
+          colors={colors}
+          tickets={shown}
+          data={data}
+          navigation={navigation}
+          showCaptain={!captainId}
+        />
       )}
-      <SectionTitle colors={colors}>En curso · {active.length}</SectionTitle>
-      {active.length === 0 ? <Empty colors={colors} title="Ningún ticket en curso" /> : null}
-      {active.map((ticket) => (
-        <TicketCard
-          key={ticket.id}
-          colors={colors}
-          ticket={ticket}
-          data={data}
-          navigation={navigation}
-        />
-      ))}
-      {closed.length > 0 ? (
-        <SectionTitle colors={colors}>Cerrados · {closed.length}</SectionTitle>
-      ) : null}
-      {closed.map((ticket) => (
-        <TicketCard
-          key={ticket.id}
-          colors={colors}
-          ticket={ticket}
-          data={data}
-          navigation={navigation}
-        />
-      ))}
     </View>
   );
 }

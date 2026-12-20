@@ -18,6 +18,37 @@ export const statusRpc = defineRpc({
       schemaVersion: z.number(),
       counts: z.record(z.string(), z.number()),
     }),
+    // What the Capitanía measures before it lets a Marinero start on this host.
+    capacity: z
+      .object({
+        captains: z.number(),
+        marineros: z.number(),
+        limit: z.number(),
+        freeMemoryMb: z.number(),
+        minFreeMemoryMb: z.number(),
+        freeDiskGb: z.number(),
+        minFreeDiskGb: z.number(),
+      })
+      .optional(),
+    stations: z
+      .array(
+        z.object({
+          serverId: z.string(),
+          label: z.string(),
+          busy: z.number(),
+          maxMarineros: z.number(),
+        }),
+      )
+      .optional(),
+    config: z
+      .object({
+        wakeMode: z.string(),
+        heartbeatMinutes: z.number(),
+        inspector: z.boolean(),
+        payment: z.string(),
+        roles: z.array(z.object({ role: z.string(), provider: z.string(), model: z.string() })),
+      })
+      .optional(),
   }),
 });
 

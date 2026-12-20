@@ -21,6 +21,26 @@ async function lastMessage(paseo: PaseoApi, agentId: string) {
   return null;
 }
 
+function localDay(date: Date) {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// Usage per day for the last `days` days, today included. Days without turns are listed too, so
+// the chart keeps its gaps.
+export async function usageHistory(crew: Crew, days: number) {
+  const state = await crew.state();
+  const first = new Date();
+  first.setHours(0, 0, 0, 0);
+  first.setDate(first.getDate() - (days - 1));
+  const list = Array.from({ length: days }, (_, index) => {
+    const day = new Date(first);
+    day.setDate(first.getDate() + index);
+    return localDay(day);
+  });
+  return { days: list, rows: state.usageByDay(first.toISOString()) };
+}
+
 export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
   const state = await crew.state();
   const settings = await crew.settings();

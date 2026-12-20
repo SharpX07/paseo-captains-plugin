@@ -1,6 +1,7 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
-import { type AskView, type Overview, overviewRpc } from "../shared/rpc";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { type AskView, markCaptainReadRpc, type Overview, overviewRpc } from "../shared/rpc";
 
 export const OVERVIEW_KEY = ["captains", "overview"] as const;
 
@@ -24,6 +25,31 @@ export function pendingAsks(asks: readonly AskView[], captainId?: string) {
   return asks.filter(
     (ask) => ask.status === "pendiente" && (captainId === undefined || ask.captainId === captainId),
   );
+}
+
+// The Capitán wrote last and Miguel has not opened its chat since.
+export function isUnread(captain: CaptainOverview) {
+  const last = captain.lastMessage;
+  if (!last || last.from !== "captain") return false;
+  return !captain.readAt || Date.parse(last.at) > Date.parse(captain.readAt);
+}
+
+// Marks the Capitán's chat read up to its newest message while the chat is open.
+export function useMarkRead(captain: CaptainOverview, lastCaptainAt: string | null) {
+  const markRead = useRpc(markCaptainReadRpc);
+  const queryClient = useQueryClient();
+  const sent = useRef<string | null>(null);
+  const { id, readAt } = captain;
+  useEffect(() => {
+    if (!lastCaptainAt || sent.current === lastCaptainAt) return;
+    if (readAt && Date.parse(lastCaptainAt) <= Date.parse(readAt)) return;
+    sent.current = lastCaptainAt;
+    markRead({ id, at: lastCaptainAt })
+      .then(() => queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY }))
+      .catch(() => {
+        sent.current = null;
+      });
+  }, [id, readAt, lastCaptainAt, markRead, queryClient]);
 }
 
 export const CLOSED_TICKET_STATUSES = new Set(["hecho", "descartado"]);

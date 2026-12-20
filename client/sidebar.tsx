@@ -6,7 +6,7 @@ import type { AskView } from "../shared/rpc";
 import { plainPreview } from "./chat-model";
 import { CaptainAvatar, type Look, lookFor, MOOD_LABELS } from "./character";
 import { Badge, type Colors } from "./kit";
-import { type CaptainOverview, pendingAsks, shortName, useOverview } from "./overview";
+import { type CaptainOverview, isUnread, pendingAsks, shortName, useOverview } from "./overview";
 
 const AVATAR = 38;
 
@@ -37,7 +37,11 @@ function buildStyles(c: Colors) {
     text: { flex: 1, minWidth: 0, gap: 2 },
     top: { flexDirection: "row", alignItems: "center", gap: 6 },
     name: { flex: 1, color: c.foreground, fontSize: 14, fontWeight: "600" },
+    nameUnread: { flex: 1, color: c.foreground, fontSize: 14, fontWeight: "800" },
     time: { color: c.foregroundMuted, fontSize: 11 },
+    timeUnread: { color: c.accent, fontSize: 11, fontWeight: "700" },
+    previewUnread: { flex: 1, color: c.foreground, fontSize: 12, fontWeight: "600" },
+    unreadDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.accent },
     bottom: { flexDirection: "row", alignItems: "center", gap: 6 },
     preview: { flex: 1, color: c.foregroundMuted, fontSize: 12 },
     previewLive: { flex: 1, color: c.accent, fontSize: 12, fontWeight: "500" },
@@ -93,6 +97,11 @@ function CaptainRow({
   );
   const look = lookFor(captain, allAsks);
   const line = preview(captain, look);
+  // The open chat marks itself read; until the overview refetches, it shows no dot.
+  const unread = !active && isUnread(captain);
+  let previewStyle = styles.preview;
+  if (line.live) previewStyle = styles.previewLive;
+  else if (unread) previewStyle = styles.previewUnread;
   let rowStyle = styles.row;
   if (active) rowStyle = styles.rowActive;
   else if (hovered) rowStyle = styles.rowHover;
@@ -100,25 +109,28 @@ function CaptainRow({
     <View onPointerEnter={enter} onPointerLeave={leave}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Chat con ${captain.id}`}
+        accessibilityLabel={`Chat con ${captain.id}${unread ? ", mensaje sin leer" : ""}`}
         onPress={press}
         style={rowStyle}
       >
         <CaptainAvatar shape={look.shape} color={look.color} state={look.state} size={AVATAR} />
         <View style={styles.text}>
           <View style={styles.top}>
-            <Text style={styles.name} numberOfLines={1}>
+            <Text style={unread ? styles.nameUnread : styles.name} numberOfLines={1}>
               {shortName(captain.id)}
             </Text>
             {captain.lastMessage ? (
-              <Text style={styles.time}>{shortTime(captain.lastMessage.at)}</Text>
+              <Text style={unread ? styles.timeUnread : styles.time}>
+                {shortTime(captain.lastMessage.at)}
+              </Text>
             ) : null}
           </View>
           <View style={styles.bottom}>
-            <Text style={line.live ? styles.previewLive : styles.preview} numberOfLines={1}>
+            <Text style={previewStyle} numberOfLines={1}>
               {line.text}
             </Text>
             <Badge colors={colors} count={asks} urgent={urgent} />
+            {unread && asks === 0 ? <View style={styles.unreadDot} /> : null}
           </View>
         </View>
       </Pressable>

@@ -7,7 +7,12 @@ import { CaptainsSidebarItem } from "./client/sidebar";
 
 export default function contribute(client: PluginClientContext) {
   const openScreen = (input: PluginOpenScreenInput) => client.openScreen(input);
-  client.addScreen({ id: "status", title: "Puente", Component: bridgeScreen(openScreen) });
+  const openSettings = () => client.openSettings("settings");
+  client.addScreen({
+    id: "status",
+    title: "Puente",
+    Component: bridgeScreen(openScreen, openSettings),
+  });
   client.addScreen({ id: "captain", title: "Capitán", Component: captainScreen(openScreen) });
   client.addScreen({ id: "chat", title: "Chat", Component: chatScreen(openScreen) });
   client.addSidebarHeaderItem({ id: "status", title: "Capitanes", Component: CaptainsSidebarItem });

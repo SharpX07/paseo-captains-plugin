@@ -6,14 +6,16 @@ import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AVATAR_COLORS, AVATAR_SHAPES, type Avatar, avatarFor } from "../shared/avatar";
 import { createCaptainRpc, type Overview } from "../shared/rpc";
+import { plainPreview } from "./chat-model";
 import { CaptainAvatar, lookFor, MOOD_LABELS } from "./character";
 import {
   Badge,
   Button,
-  Card,
   Chip,
   type Colors,
   Field,
+  IconButton,
+  Panel,
   SectionTitle,
   stylesFor,
   type Tone,
@@ -22,6 +24,7 @@ import {
   type CaptainOverview,
   CLOSED_TICKET_STATUSES,
   errorText,
+  isUnread,
   OVERVIEW_KEY,
   pendingAsks,
   relativeTime,
@@ -30,7 +33,7 @@ import {
 
 export type OpenScreen = (input: PluginOpenScreenInput) => void;
 
-const MOOD_TONES: Record<string, Tone> = {
+export const MOOD_TONES: Record<string, Tone> = {
   working: "accent",
   listening: "accent",
   alert: "warning",
@@ -41,100 +44,143 @@ const MOOD_TONES: Record<string, Tone> = {
 };
 
 const local = StyleSheet.create({
-  captainCard: { flexGrow: 1, flexBasis: 300, maxWidth: 520 },
-  hero: { alignItems: "center", justifyContent: "center", width: 64, height: 64 },
-  stat: { gap: 2, minWidth: 64 },
-  statValue: { fontSize: 18, fontWeight: "700" },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  rowDivided: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderTopWidth: 1,
+  },
+  pressable: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minWidth: 0 },
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  unread: { width: 8, height: 8, borderRadius: 4 },
+  actions: { flexDirection: "row", alignItems: "center", gap: 2 },
 });
 
-function Stat({ colors, label, value }: { colors: Colors; label: string; value: number }) {
-  const styles = stylesFor(colors);
-  const valueStyle = useMemo(
-    () => StyleSheet.compose(local.statValue, { color: colors.foreground }),
-    [colors.foreground],
-  );
-  return (
-    <View style={local.stat}>
-      <Text style={valueStyle}>{value}</Text>
-      <Text style={styles.muted}>{label}</Text>
-    </View>
-  );
+const tints = new Map<string, object>();
+function tint(key: string, style: object) {
+  let cached = tints.get(key);
+  if (!cached) {
+    cached = style;
+    tints.set(key, cached);
+  }
+  return cached;
 }
 
-export function CaptainCard({
+function captainLine(captain: CaptainOverview) {
+  const last = captain.lastMessage;
+  if (!last) return `Dominio ${captain.domain}`;
+  return `${last.from === "miguel" ? "Tú: " : ""}${plainPreview(last.text)}`;
+}
+
+// One Capitán in the Puente's roster: who it is, what it is doing, its last word. The row opens
+// its chat; the gear opens its settings.
+export function CaptainRow({
   colors,
   captain,
   data,
   openScreen,
+  first,
 }: {
   colors: Colors;
   captain: CaptainOverview;
   data: Overview;
   openScreen: OpenScreen;
+  first: boolean;
 }) {
   const styles = stylesFor(colors);
+  const [hovered, setHovered] = useState(false);
+  const enter = useCallback(() => setHovered(true), []);
+  const leave = useCallback(() => setHovered(false), []);
   const look = lookFor(captain, data.asks);
   const asks = pendingAsks(data.asks, captain.id);
   const tickets = data.tickets.filter(
     (ticket) => ticket.captainId === captain.id && !CLOSED_TICKET_STATUSES.has(ticket.status),
-  );
+  ).length;
+  const working = data.marineros.filter(
+    (marinero) =>
+      marinero.captainId === captain.id && marinero.status === "trabajando" && !marinero.archivedAt,
+  ).length;
+  const unread = isUnread(captain);
   const openChat = useCallback(
     () => openScreen({ screenId: "chat", params: { id: captain.id } }),
     [openScreen, captain.id],
   );
-  const openDetail = useCallback(
-    () => openScreen({ screenId: "captain", params: { id: captain.id } }),
+  const openSettings = useCallback(
+    () => openScreen({ screenId: "captain", params: { id: captain.id, tab: "ajustes" } }),
     [openScreen, captain.id],
   );
+  const base = first
+    ? local.row
+    : StyleSheet.compose(
+        local.rowDivided,
+        tint(`b${colors.border}`, { borderTopColor: colors.border }),
+      );
+  const rowStyle = hovered
+    ? StyleSheet.compose(base, tint(`h${colors.surface2}`, { backgroundColor: colors.surface2 }))
+    : base;
+  const facts = [
+    tickets > 0 ? `${tickets} tickets` : null,
+    working > 0 ? `${working} Marineros trabajando` : null,
+    captain.wokenAt ? `despertó ${relativeTime(captain.wokenAt)}` : null,
+  ].filter(Boolean);
   return (
-    <View style={local.captainCard}>
-      <Card colors={colors} urgent={asks.some((ask) => ask.urgent)}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Ver ${captain.id}`}
-          onPress={openDetail}
-        >
-          <View style={styles.row}>
-            <View style={local.hero}>
-              <CaptainAvatar {...look} size={56} />
-            </View>
-            <View style={styles.grow}>
-              <View style={styles.row}>
-                <Text style={styles.heading} numberOfLines={1}>
-                  {shortName(captain.id)}
-                </Text>
-                <Badge
-                  colors={colors}
-                  count={asks.length}
-                  urgent={asks.some((ask) => ask.urgent)}
-                />
-              </View>
-              <Text style={styles.muted} numberOfLines={1}>
-                Dominio {captain.domain}
-              </Text>
-              <View style={styles.rowWrap}>
-                <Chip
-                  colors={colors}
-                  label={MOOD_LABELS[look.state]}
-                  tone={MOOD_TONES[look.state]}
-                />
-                {captain.wokenAt ? (
-                  <Text style={styles.muted}>despertó {relativeTime(captain.wokenAt)}</Text>
-                ) : null}
-              </View>
-            </View>
+    <View style={rowStyle} onPointerEnter={enter} onPointerLeave={leave}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Chat con ${captain.id}${unread ? ", mensaje sin leer" : ""}`}
+        onPress={openChat}
+        style={local.pressable}
+      >
+        <CaptainAvatar {...look} size={44} />
+        <View style={styles.grow}>
+          <View style={local.nameRow}>
+            <Text style={styles.title} numberOfLines={1}>
+              {shortName(captain.id)}
+            </Text>
+            <Chip colors={colors} label={MOOD_LABELS[look.state]} tone={MOOD_TONES[look.state]} />
+            {unread ? (
+              <View
+                style={StyleSheet.compose(
+                  local.unread,
+                  tint(`u${colors.accent}`, { backgroundColor: colors.accent }),
+                )}
+              />
+            ) : null}
           </View>
-        </Pressable>
-        <View style={styles.row}>
-          <Stat colors={colors} label="tickets" value={tickets.length} />
-          <Stat colors={colors} label="Marineros" value={captain.marineros} />
-          <Stat colors={colors} label="en el Buzón" value={asks.length} />
+          <Text style={unread ? styles.body : styles.muted} numberOfLines={1}>
+            {captainLine(captain)}
+          </Text>
+          {facts.length > 0 ? (
+            <Text style={styles.muted} numberOfLines={1}>
+              {facts.join(" · ")}
+            </Text>
+          ) : null}
         </View>
-        <View style={styles.row}>
-          <Button colors={colors} label="Abrir chat" primary onPress={openChat} />
-          <Button colors={colors} label="Detalle" onPress={openDetail} />
-        </View>
-      </Card>
+      </Pressable>
+      <Badge colors={colors} count={asks.length} urgent={asks.some((ask) => ask.urgent)} />
+      <View style={local.actions}>
+        <IconButton
+          colors={colors}
+          icon="MessageCircle"
+          label={`Chat con ${captain.id}`}
+          onPress={openChat}
+        />
+        <IconButton
+          colors={colors}
+          icon="Settings2"
+          label={`Configurar ${captain.id}`}
+          onPress={openSettings}
+        />
+      </View>
     </View>
   );
 }
@@ -217,7 +263,7 @@ export function AvatarPicker({
   );
 }
 
-function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => void }) {
+export function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => void }) {
   const styles = stylesFor(colors);
   const create = useRpc(createCaptainRpc);
   const queryClient = useQueryClient();
@@ -245,13 +291,12 @@ function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => void }) 
   });
   const submit = useCallback(() => mutate(), [mutate]);
   return (
-    <Card colors={colors}>
+    <Panel colors={colors} title="Nuevo Capitán">
       <View style={styles.row}>
-        <CaptainAvatar shape={shown.shape} color={shown.color} state="listening" size={48} />
-        <View style={styles.grow}>
-          <Text style={styles.title}>Nuevo Capitán</Text>
-          <Text style={styles.muted}>Gobierna un dominio y lanza a sus Marineros.</Text>
-        </View>
+        <CaptainAvatar shape={shown.shape} color={shown.color} state="listening" size={56} />
+        <Text style={StyleSheet.compose(styles.muted, styles.grow)}>
+          Gobierna un dominio: recibe sus tickets, lanza Marineros y te consulta en el Buzón.
+        </Text>
       </View>
       <Field
         colors={colors}
@@ -285,43 +330,6 @@ function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => void }) 
         />
         <Button colors={colors} label="Cancelar" onPress={onDone} />
       </View>
-    </Card>
-  );
-}
-
-export function Captains({
-  colors,
-  data,
-  openScreen,
-}: {
-  colors: Colors;
-  data: Overview;
-  openScreen: OpenScreen;
-}) {
-  const styles = stylesFor(colors);
-  const [composing, setComposing] = useState(data.captains.length === 0);
-  const compose = useCallback(() => setComposing(true), []);
-  const close = useCallback(() => setComposing(false), []);
-  return (
-    <View style={styles.stack}>
-      <View style={styles.grid}>
-        {data.captains.map((captain) => (
-          <CaptainCard
-            key={captain.id}
-            colors={colors}
-            captain={captain}
-            data={data}
-            openScreen={openScreen}
-          />
-        ))}
-      </View>
-      {composing ? (
-        <NewCaptain colors={colors} onDone={close} />
-      ) : (
-        <View style={styles.row}>
-          <Button colors={colors} label="Nuevo Capitán" onPress={compose} />
-        </View>
-      )}
-    </View>
+    </Panel>
   );
 }

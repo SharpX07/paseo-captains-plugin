@@ -176,10 +176,9 @@ function Picker({
   );
 }
 
-// The Capitán's model, reasoning level and mode, changed through the same composer Paseo's own
+// The agent's model, reasoning level and mode, changed through the same composer Paseo's own
 // controls use, so the choice sticks to the agent like it does there.
-export function ChatControls({ colors, agentId }: { colors: Colors; agentId: string }) {
-  const styles = controlStyles(colors);
+export function useAgentControls(agentId: string) {
   const paseo = usePaseo();
   const selector = useMemo(() => ({ agentId }), [agentId]);
   const composer = useComposers(selector)[0];
@@ -203,15 +202,15 @@ export function ChatControls({ colors, agentId }: { colors: Colors; agentId: str
         .map((model) => ({ value: model.id, label: model.label, description: model.description })),
     [models.data],
   );
-  const modelId = composer?.agent.model ?? null;
+  const model = composer?.agent.model ?? null;
   const thinkingOptions = useMemo<Option[]>(() => {
-    const model = models.data?.models?.find((item) => item.id === modelId);
-    return (model?.thinkingOptions ?? []).map((option) => ({
+    const current = models.data?.models?.find((item) => item.id === model);
+    return (current?.thinkingOptions ?? []).map((option) => ({
       value: option.id,
       label: option.label,
       description: option.description,
     }));
-  }, [models.data, modelId]);
+  }, [models.data, model]);
   const modeOptions = useMemo<Option[]>(
     () =>
       (modes.data?.modes ?? []).map((mode) => ({
@@ -227,7 +226,26 @@ export function ChatControls({ colors, agentId }: { colors: Colors; agentId: str
     [composer],
   );
   const setMode = useCallback(async (value: string) => composer?.setMode(value), [composer]);
-  if (!composer) return <View style={styles.row} />;
+  return {
+    ready: composer !== undefined,
+    model,
+    thinking: composer?.agent.thinking ?? null,
+    mode: composer?.agent.mode ?? null,
+    modelOptions,
+    thinkingOptions,
+    modeOptions,
+    setModel,
+    setThinking,
+    setMode,
+  };
+}
+
+export type AgentOption = Option;
+
+export function ChatControls({ colors, agentId }: { colors: Colors; agentId: string }) {
+  const styles = controlStyles(colors);
+  const controls = useAgentControls(agentId);
+  if (!controls.ready) return <View style={styles.row} />;
   return (
     <View style={styles.row}>
       <Picker
@@ -235,27 +253,27 @@ export function ChatControls({ colors, agentId }: { colors: Colors; agentId: str
         colors={colors}
         title="Modelo"
         icon="Sparkles"
-        value={modelId}
-        options={modelOptions}
-        onChange={setModel}
+        value={controls.model}
+        options={controls.modelOptions}
+        onChange={controls.setModel}
       />
       <Picker
         styles={styles}
         colors={colors}
         title="Razonamiento"
         icon="Brain"
-        value={composer.agent.thinking}
-        options={thinkingOptions}
-        onChange={setThinking}
+        value={controls.thinking}
+        options={controls.thinkingOptions}
+        onChange={controls.setThinking}
       />
       <Picker
         styles={styles}
         colors={colors}
         title="Modo"
         icon="ShieldCheck"
-        value={composer.agent.mode}
-        options={modeOptions}
-        onChange={setMode}
+        value={controls.mode}
+        options={controls.modeOptions}
+        onChange={controls.setMode}
       />
     </View>
   );
