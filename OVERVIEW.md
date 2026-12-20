@@ -40,11 +40,10 @@ decide desde el Buzón y es el único que ordena un merge.
   tickets.
 - **Entre Capitanes.** Solo por `dependency_request`, que abre un ticket en el otro dominio.
 - **Cierre.** El Capitán cierra sus tickets con `ticket_update` (hecho o descartado) y elige en
-  `keep` qué Marineros conserva; el resto se archiva y sus worktrees se liberan. Si un ticket se
-  cierra sin el Capitán (orden de merge, decisión de un RFC) y no lo cierra dentro del plazo de
-  gracia (`closeGraceHours`, 24 h), el harness libera todo. Si los PRs se mergean en GitHub fuera
-  del Buzón, el harness se lo avisa al Capitán. La Bodega borra los tickets cerrados pasados los
-  días de retención.
+  `keep` qué Marineros conserva; el resto se archiva y sus worktrees se liberan. Nada se libera
+  solo: un ticket cerrado por una orden de merge o un RFC conserva su tripulación hasta que el
+  Capitán lo cierra. Si los PRs se mergean en GitHub fuera del Buzón, el harness se lo avisa al
+  Capitán. La Bodega borra los tickets cerrados pasados los días de retención.
 
 ## Datos en disco
 

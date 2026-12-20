@@ -55,8 +55,6 @@ export const captainsSettings = defineSettings({
     root: z.string().min(1).default("/var/harness"),
     // Days the Bodega keeps the artifacts of a closed ticket.
     bodegaRetentionDays: z.number().int().positive().default(30),
-    // Hours a closed ticket waits for its Capitán to say what to keep before its crew is released.
-    closeGraceHours: z.number().nonnegative().default(24),
     payment: z.enum(["subscription", "api"]).default("subscription"),
     budget: budgetSchema.default(budgetSchema.parse({})),
     wake: wakeSchema.default(wakeSchema.parse({})),

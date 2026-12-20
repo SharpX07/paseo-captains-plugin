@@ -441,7 +441,7 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
             return {
               text: released
                 ? `Ticket ${input.ticket}: ${input.status}. Archivé sus Marineros y liberé sus worktrees.${kept}`
-                : `Ticket ${input.ticket}: ${input.status}. No pude alcanzar algún host para archivar todo; el harness lo reintenta solo.${kept}`,
+                : `Ticket ${input.ticket}: ${input.status}. No pude alcanzar algún host para archivar todo; vuelve a cerrarlo con ticket_update cuando la estación esté en línea.${kept}`,
             };
           }
           return { text: `Ticket ${input.ticket}: ${input.status}` };

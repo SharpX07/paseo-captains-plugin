@@ -42,12 +42,11 @@ export const MERGE_NO = "Todavía no";
 const CLOSED_STATUSES = new Set<string>(["hecho", "descartado"]);
 // Tickets whose PRs the harness has not been told to merge: a merge on GitHub surprises it.
 const WATCH_MERGE_STATUSES = new Set<string>(["verificando", "pr_abierto"]);
-const RELEASE_RETRY_MS = 10 * 60_000;
 const MERGE_CHECK_MS = 5 * 60_000;
 
 // What a Capitán reads whenever a ticket of its own closes or should close.
 export const CLOSE_HINT =
-  "Para cerrarlo usa ticket_update con hecho o descartado; en keep pasa los Marineros que quieras conservar con su worktree. El resto se archiva y sus worktrees se liberan. Si no lo cierras tú, el harness libera todo cuando pasa el plazo de gracia.";
+  "Para cerrarlo usa ticket_update con hecho o descartado; en keep pasa los Marineros que quieras conservar con su worktree. El resto se archiva y sus worktrees se liberan. Mientras no lo cierres, sus Marineros y worktrees se quedan como están.";
 
 export type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -119,24 +118,12 @@ export class Crew {
     });
   }
 
-  private readonly releaseTriedAt = new Map<string, number>();
   private mergeCheckAt = 0;
 
-  // Closed tickets whose Capitán did not close them within the grace period lose their whole crew;
-  // a release that could not reach a host is retried. Tickets whose PRs were merged on GitHub,
-  // outside the Buzón, are reported to their Capitán once: the Capitán decides whether to close.
-  async sweepClosed(paseo: PaseoApi) {
+  // Tickets whose PRs were merged on GitHub, outside the Buzón, are reported to their Capitán
+  // once. Nothing is closed or released here: the Capitán decides, and Miguel otherwise.
+  async watchOutsideMerges(paseo: PaseoApi) {
     const state = await this.state();
-    const graceMs = (await this.deps.settings()).closeGraceHours * 60 * 60_000;
-    for (const ticket of state.tickets()) {
-      if (!CLOSED_STATUSES.has(ticket.status) || ticket.cleanedAt) continue;
-      if (Date.now() - Date.parse(ticket.updatedAt) < graceMs) continue;
-      if (Date.now() - (this.releaseTriedAt.get(ticket.id) ?? 0) < RELEASE_RETRY_MS) continue;
-      this.releaseTriedAt.set(ticket.id, Date.now());
-      if (await this.releaseCrew(paseo, ticket.id)) {
-        console.log(`[captains] released the crew of ${ticket.id} after the grace period`);
-      }
-    }
     if (Date.now() - this.mergeCheckAt < MERGE_CHECK_MS) return;
     this.mergeCheckAt = Date.now();
     for (const ticket of state.tickets()) {

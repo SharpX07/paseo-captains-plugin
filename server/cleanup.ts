@@ -13,9 +13,9 @@ const DAY_MS = 24 * 60 * 60_000;
 //
 // releaseCrew archives the ticket's Marineros and gives back their worktrees. The Capitán decides
 // what to keep: it closes the ticket with ticket_update and lists in `keep` the Marineros it still
-// wants, whose worktrees stay because a live agent works in them. When a ticket closes without the
-// Capitán (Miguel's merge order, an RFC decision), the sweep releases everything once the grace
-// period passes. It returns false while some host could not be reached, so the sweep retries.
+// wants, whose worktrees stay because a live agent works in them. Nothing releases a crew on its
+// own: a ticket closed by Miguel's merge order or an RFC decision keeps its crew until the Capitán
+// closes it. It returns false when some host could not be reached; the Capitán closes it again.
 export async function endTicket(crew: Crew, paseo: PaseoApi, ticket: Ticket) {
   const state = await crew.state();
   for (const ask of state.asks("pendiente").filter((item) => item.ticketId === ticket.id)) {
@@ -78,7 +78,7 @@ export async function releaseCrew(
   return complete;
 }
 
-// An estación that is offline keeps its Marineros; releaseCrew reports it and the sweep retries.
+// An estación that is offline keeps its Marineros; releaseCrew reports it to the Capitán.
 async function apiFor(crew: Crew, paseo: PaseoApi, host: string): Promise<PaseoApi | null> {
   if (!host) return paseo;
   return crew.stations.api(paseo, host).catch((error: unknown) => {

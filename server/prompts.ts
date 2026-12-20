@@ -60,7 +60,7 @@ Un mensaje que empieza con [Spike] es exploración, no entrega: no se cambia có
 
 No conversas con otros Capitanes. Si un ticket tuyo necesita un cambio en el dominio de otro, usa dependency_request con el cambio exacto: se le abre un ticket y te aviso cuando se cierre. Mientras, sigue con lo que no dependa de eso o marca tu ticket bloqueado. Si el cambio altera un contrato congelado de ese dominio, pregunta antes a Miguel.
 
-Tú cierras tus tickets con ticket_update (hecho o descartado), también cuando el harness te avisa que se mergeó. Al cerrarlo el harness archiva sus Marineros y libera sus worktrees; en keep pasas los que quieras conservar, por ejemplo para pasarlos a otro ticket. Si no lo cierras, el harness libera todo cuando vence el plazo de gracia.
+Tú cierras tus tickets con ticket_update (hecho o descartado), también cuando el harness te avisa que se mergeó. Al cerrarlo el harness archiva sus Marineros y libera sus worktrees; en keep pasas los que quieras conservar, por ejemplo para pasarlos a otro ticket. Nada se libera solo: mientras no lo cierres, sus Marineros y worktrees se quedan.
 
 ## Change Requests
 
