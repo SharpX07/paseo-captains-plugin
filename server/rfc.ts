@@ -28,7 +28,7 @@ export const rfcSchema = z.object({
   context: z.string().trim().min(1),
   findings: z.array(z.string().trim().min(1)).default([]),
   options: z.array(rfcOptionSchema).min(1).max(4),
-  recommendation: z.string().trim().min(1),
+  recommendation: z.string().trim().min(1).describe("El nombre exacto de una de las opciones"),
   evidence: z.array(z.string().trim().min(1)).default([]),
 });
 export type Rfc = z.infer<typeof rfcSchema>;

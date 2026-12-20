@@ -121,6 +121,46 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             }}
           />
           <SettingsInput
+            label="Memoria libre mínima (MB)"
+            hint="La Capitanía no lanza Marineros por debajo de esto"
+            initialValue={String(draft.budget.minFreeMemoryMb)}
+            onChangeText={(text) => {
+              const value = Number(text.trim());
+              if (!Number.isInteger(value) || value < 0) {
+                setInvalid("Memoria libre mínima: escribe un entero de 0 o más");
+                return;
+              }
+              setInvalid(null);
+              setBudget({ minFreeMemoryMb: value });
+            }}
+          />
+          <SettingsInput
+            label="Disco libre mínimo (GB)"
+            initialValue={String(draft.budget.minFreeDiskGb)}
+            onChangeText={(text) => {
+              const value = Number(text.trim());
+              if (!Number.isFinite(value) || value < 0) {
+                setInvalid("Disco libre mínimo: escribe un número de 0 o más");
+                return;
+              }
+              setInvalid(null);
+              setBudget({ minFreeDiskGb: value });
+            }}
+          />
+          <SettingsInput
+            label="Días que la Bodega guarda un ticket cerrado"
+            initialValue={String(draft.bodegaRetentionDays)}
+            onChangeText={(text) => {
+              const value = Number(text.trim());
+              if (!Number.isInteger(value) || value < 1) {
+                setInvalid("Días de la Bodega: escribe un entero mayor que 0");
+                return;
+              }
+              setInvalid(null);
+              setDraft({ ...draft, bodegaRetentionDays: value });
+            }}
+          />
+          <SettingsInput
             label="Modelos permitidos para Marineros"
             hint="Separados por comas. Vacío: cualquiera"
             initialValue={draft.budget.allowedModels.join(", ")}

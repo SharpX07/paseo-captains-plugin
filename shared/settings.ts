@@ -24,6 +24,9 @@ const budgetSchema = z.object({
   maxConcurrentAgents: z.number().int().positive().default(8),
   // Models a Marinero may run on. Empty: any model.
   allowedModels: z.array(z.string().min(1)).default([]),
+  // Free memory and disk a new Marinero must leave on the host: builds in worktrees fill both.
+  minFreeMemoryMb: z.number().int().nonnegative().default(1024),
+  minFreeDiskGb: z.number().nonnegative().default(5),
 });
 
 // How a Capitán hears from its Marineros. native: Paseo's subscription wakes it on every event.
@@ -50,6 +53,8 @@ export const captainsSettings = defineSettings({
   version: 1,
   schema: z.object({
     root: z.string().min(1).default("/var/harness"),
+    // Days the Bodega keeps the artifacts of a closed ticket.
+    bodegaRetentionDays: z.number().int().positive().default(30),
     payment: z.enum(["subscription", "api"]).default("subscription"),
     budget: budgetSchema.default(budgetSchema.parse({})),
     wake: wakeSchema.default(wakeSchema.parse({})),

@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { admitMarinero, admitModel } from "./capitania";
+import { admitMarinero, admitModel, hostResources } from "./capitania";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
 import { PROFILE_IDS, roleForProvider } from "./profiles";
 import { marineroPrompt } from "./prompts";
@@ -71,7 +71,13 @@ export function registerHooks(
           );
         }
         if (!known && request.reason === "create") {
-          const admission = admitMarinero(state, await crew.settings(), captain.id);
+          const settings = await crew.settings();
+          const admission = admitMarinero(
+            state,
+            settings,
+            captain.id,
+            hostResources(settings.root),
+          );
           if (!admission.ok) {
             if (admission.budget) crew.notifyBudget(captain, admission.reason ?? "");
             throw new CrewError(`Capitanía: ${admission.reason}`);

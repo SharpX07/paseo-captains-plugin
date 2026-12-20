@@ -1,3 +1,5 @@
+import { readFileSync, statfsSync } from "node:fs";
+import { freemem } from "node:os";
 import type { CaptainsSettings } from "../shared/settings";
 import type { State } from "./state";
 
@@ -38,8 +40,48 @@ export function admitModel(settings: CaptainsSettings, model: string | undefined
   };
 }
 
-export function admitMarinero(state: State, settings: CaptainsSettings, captainId: string) {
-  const { mode, perCaptainPerDay, perDay, maxConcurrentAgents } = settings.budget;
+export interface Resources {
+  freeMemoryMb: number;
+  freeDiskGb: number;
+}
+
+// MemAvailable counts reclaimable cache; os.freemem may not, and would refuse on a busy but healthy
+// host.
+export function hostResources(root: string): Resources {
+  let available = freemem();
+  try {
+    const match = /^MemAvailable:\s+(\d+) kB$/m.exec(readFileSync("/proc/meminfo", "utf8"));
+    if (match) available = Number(match[1]) * 1024;
+  } catch {
+    // Not Linux: keep os.freemem.
+  }
+  const disk = statfsSync(root);
+  return {
+    freeMemoryMb: Math.round(available / 1024 / 1024),
+    freeDiskGb: Math.round(((disk.bavail * disk.bsize) / 1024 ** 3) * 10) / 10,
+  };
+}
+
+export function admitMarinero(
+  state: State,
+  settings: CaptainsSettings,
+  captainId: string,
+  resources: Resources,
+) {
+  const { mode, perCaptainPerDay, perDay, maxConcurrentAgents, minFreeMemoryMb, minFreeDiskGb } =
+    settings.budget;
+  if (resources.freeMemoryMb < minFreeMemoryMb) {
+    return {
+      ok: false,
+      reason: `Quedan ${resources.freeMemoryMb} MB de memoria libre y cada Marinero debe dejar al menos ${minFreeMemoryMb}. Espera a que termine alguno o archiva Marineros que ya no uses.`,
+    } satisfies Admission;
+  }
+  if (resources.freeDiskGb < minFreeDiskGb) {
+    return {
+      ok: false,
+      reason: `Quedan ${resources.freeDiskGb} GB de disco libre y el mínimo es ${minFreeDiskGb}. Archiva worktrees que ya no uses.`,
+    } satisfies Admission;
+  }
   const unit = UNITS[mode];
   const busy = state.busyMarineros();
   // Capitanes count against the limit too: each one holds a runtime.

@@ -54,6 +54,7 @@ export class Merger {
         return;
       }
       state.updateTicket(ticket.id, { status: "hecho" });
+      await this.crew.ticketClosed(paseo, ticket.id);
       const captain = ticket.captainId ? state.captain(ticket.captainId) : null;
       if (captain?.agentId) {
         await this.crew.tell(

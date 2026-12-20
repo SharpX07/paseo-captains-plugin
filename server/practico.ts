@@ -10,7 +10,14 @@ import type { Captain, Ticket } from "./state";
 // tickets the rules cannot assign to a single Capitán; Miguel when the agent cannot either.
 
 export type Route =
-  | { kind: "captain"; captain: Captain; by: "rules" | "practico"; reason: string }
+  // pinned: the ticket named this Capitán, so it is not rebalanced within its domain.
+  | {
+      kind: "captain";
+      captain: Captain;
+      by: "rules" | "practico";
+      reason: string;
+      pinned?: boolean;
+    }
   | { kind: "ask"; reason: string };
 
 const PRACTICO_TIMEOUT_MS = 3 * 60_000;
@@ -31,23 +38,34 @@ function normalize(text: string) {
   return words(text).values().next().value ?? "";
 }
 
-// A label naming a Capitán or its domain decides; otherwise the domain named in the ticket text,
-// when exactly one Capitán matches. With a single Capitán there is nothing to decide.
+// A label naming a Capitán decides; then a label naming a domain; then the domain named in the
+// ticket text, when it points at exactly one domain. A domain may have several Capitanes: the
+// caller balances among them. With a single Capitán there is nothing to decide.
 export function routeByRules(ticket: Ticket, labels: string[], captains: Captain[]): Route | null {
   if (captains.length === 0) return { kind: "ask", reason: "No hay Capitanes dados de alta" };
   if (captains.length === 1) {
     return { kind: "captain", captain: captains[0], by: "rules", reason: "único Capitán" };
   }
   const tags = new Set(labels.map(normalize));
-  const byLabel = captains.filter(
-    (captain) => tags.has(normalize(captain.id)) || tags.has(normalize(captain.domain)),
-  );
-  if (byLabel.length === 1) {
-    return { kind: "captain", captain: byLabel[0], by: "rules", reason: "etiqueta del ticket" };
+  const byId = captains.filter((captain) => tags.has(normalize(captain.id)));
+  if (byId.length === 1) {
+    return {
+      kind: "captain",
+      captain: byId[0],
+      by: "rules",
+      reason: "etiqueta del ticket",
+      pinned: true,
+    };
+  }
+  const oneDomain = (matches: Captain[]) =>
+    matches.length > 0 && new Set(matches.map((captain) => captain.domain)).size === 1;
+  const byLabel = captains.filter((captain) => tags.has(normalize(captain.domain)));
+  if (oneDomain(byLabel)) {
+    return { kind: "captain", captain: byLabel[0], by: "rules", reason: "dominio en la etiqueta" };
   }
   const text = words(`${ticket.title} ${ticket.body}`);
   const byText = captains.filter((captain) => text.has(normalize(captain.domain)));
-  if (byText.length === 1) {
+  if (oneDomain(byText)) {
     return { kind: "captain", captain: byText[0], by: "rules", reason: "dominio en el texto" };
   }
   return null;

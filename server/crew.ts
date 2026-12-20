@@ -14,6 +14,7 @@ import {
 import { prFacts } from "./github";
 import type { Started } from "./harness";
 import { Inspector, type Verdict } from "./inspector";
+import { closeTicket } from "./cleanup";
 import { Merger } from "./merger";
 import { type Route, routeByRules, routeWithPractico } from "./practico";
 import { captainPrompt, ticketMessage } from "./prompts";
@@ -28,6 +29,7 @@ import type {
   State,
   Ticket,
   TicketKind,
+  TicketStatus,
 } from "./state";
 
 export const MERGE_YES = "Mergear";
@@ -37,6 +39,17 @@ export const MERGE_NO = "Todavía no";
 
 export type PaseoApi = PluginHandlerContext["paseo"];
 type Notifications = PluginServerContext["notifications"];
+
+// Tickets a Capitán still has to move.
+export const IN_FLIGHT_STATUSES: ReadonlySet<TicketStatus> = new Set([
+  "nuevo",
+  "planificando",
+  "ejecutando",
+  "verificando",
+  "pr_abierto",
+  "mergeando",
+  "bloqueado",
+]);
 
 export class CrewError extends Error {
   constructor(message: string) {
@@ -62,6 +75,36 @@ export class Crew {
   constructor(private readonly deps: CrewDeps) {
     this.inspector = new Inspector(this);
     this.merger = new Merger(this);
+  }
+
+  // Archives the crew of a ticket that just closed and tells whoever was waiting on it.
+  async ticketClosed(paseo: PaseoApi, ticketId: string) {
+    const ticket = (await this.state()).ticket(ticketId);
+    if (!ticket || (ticket.status !== "hecho" && ticket.status !== "descartado")) return;
+    await closeTicket(this, paseo, ticket).catch((error: unknown) =>
+      console.error(`[captains] closing ${ticketId} failed`, error),
+    );
+  }
+
+  // A ticket in another Capitán's domain, filed on behalf of one of this Capitán's tickets. Its
+  // Capitán hears about it as any other ticket; the requester hears when it closes.
+  async dependencyRequest(
+    paseo: PaseoApi,
+    input: { from: Captain; ticket: Ticket; to: string; id: string; title: string; body: string },
+  ) {
+    const state = await this.state();
+    const target = state.captain(input.to);
+    if (!target) throw new CrewError(`No existe el Capitán ${input.to}`);
+    if (target.id === input.from.id) throw new CrewError("Una dependencia es para otro Capitán");
+    return this.createTicket(paseo, {
+      captainId: target.id,
+      labels: [],
+      id: input.id,
+      title: input.title,
+      body: `${input.body}\n\nDependency Request de ${input.from.id} para ${input.ticket.id}. Si cambia un contrato congelado, escala a Miguel.`,
+      idempotencyKey: `dep:${input.ticket.id}:${input.id}`,
+      source: `dep:${input.ticket.id}`,
+    });
   }
 
   // A notification that opens the bridge screen on one of its tabs.
@@ -232,6 +275,20 @@ export class Crew {
     }
   }
 
+  // A domain can have several Capitanes; new work goes to the one with the fewest tickets in
+  // flight. Ties keep the routed one.
+  private leastLoaded(state: State, captains: Captain[], routed: Captain): Captain {
+    const load = (captain: Captain) =>
+      state
+        .tickets()
+        .filter(
+          (ticket) => ticket.captainId === captain.id && IN_FLIGHT_STATUSES.has(ticket.status),
+        ).length;
+    return captains
+      .filter((captain) => captain.domain === routed.domain)
+      .reduce((best, captain) => (load(captain) < load(best) ? captain : best), routed);
+  }
+
   private async triageOnce(paseo: PaseoApi, ticket: Ticket, labels: string[]) {
     const state = await this.state();
     const captains = state.captains().filter((captain) => captain.agentId);
@@ -252,7 +309,12 @@ export class Crew {
     }
     if (route.kind === "captain") {
       const by = route.by === "rules" ? "reglas" : "Práctico";
-      await this.assign(paseo, ticket, route.captain, `${by}: ${route.reason}`);
+      const captain = route.pinned
+        ? route.captain
+        : this.leastLoaded(state, captains, route.captain);
+      const balanced =
+        captain.id === route.captain.id ? "" : `; el menos cargado de ${captain.domain}`;
+      await this.assign(paseo, ticket, captain, `${by}: ${route.reason}${balanced}`);
       return;
     }
     if (captains.length === 0) return;
@@ -695,6 +757,7 @@ export class Crew {
     if (!option) {
       const discard = answer === RFC_NONE;
       state.updateTicket(ticket.id, { status: discard ? "descartado" : "planificando" });
+      if (discard) await this.ticketClosed(paseo, ticket.id);
       await this.deliverAsk(
         paseo,
         ask,
@@ -711,12 +774,13 @@ export class Crew {
       [
         {
           relative,
-          content: `${rfcMarkdown(ticket.id, captain.id, rfc)}\n## Decisión\n\nMiguel eligió **${option.name}** (${ask.id}).\n`,
+          content: `${rfcMarkdown(ticket.id, captain.id, rfc)}\n## Decisión\n\nSe eligió **${option.name}** en el Buzón (${ask.id}).\n`,
         },
       ],
       `${captain.id}: RFC de ${ticket.id} aprobado (${option.name}, ${ask.id})`,
     );
     state.updateTicket(ticket.id, { status: "hecho", summary: `RFC aprobado: ${option.name}` });
+    await this.ticketClosed(paseo, ticket.id);
     await this.deliverAsk(
       paseo,
       ask,

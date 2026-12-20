@@ -1,4 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { pruneBodega } from "./server/cleanup";
 import { Crew, type PaseoApi } from "./server/crew";
 import { start, status } from "./server/harness";
 import { registerHooks } from "./server/hooks";
@@ -9,6 +10,7 @@ import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
 
 const ASK_SWEEP_MS = 60_000;
+const PRUNE_EVERY_MS = 6 * 60 * 60_000;
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(captainsSettings);
@@ -69,7 +71,14 @@ export default function contribute(server: PluginServerContext) {
     return crew.answerAsk(context.paseo, input.id, input.answer);
   });
 
+  let prunedAt = 0;
   const sweep = setInterval(() => {
+    if (Date.now() - prunedAt > PRUNE_EVERY_MS) {
+      prunedAt = Date.now();
+      values
+        .then((read) => pruneBodega(crew, read.bodegaRetentionDays))
+        .catch((error: unknown) => console.error("[captains] Bodega prune failed", error));
+    }
     if (!paseo) return;
     crew
       .retireExpiredAsks(paseo)

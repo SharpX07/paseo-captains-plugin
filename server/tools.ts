@@ -234,6 +234,46 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
       },
     }),
     defineAgentTool({
+      name: "dependency_request",
+      title: "Pedir un cambio a otro Capitán",
+      description:
+        "Cuando uno de tus tickets necesita un cambio en el dominio de otro Capitán, le abre un ticket con el cambio exacto. Te aviso cuando ese ticket se cierre. No converses con otros Capitanes por otra vía.",
+      input: z.object({
+        ticket: z.string().min(1).describe("Tu ticket que necesita el cambio"),
+        captain: z.string().min(1).describe("Id del Capitán dueño del dominio"),
+        id: z
+          .string()
+          .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)
+          .describe("Id del ticket nuevo"),
+        title: z.string().min(1),
+        body: z
+          .string()
+          .min(1)
+          .describe("El cambio exacto: interfaz, comportamiento y criterios de aceptación"),
+      }),
+      async execute(input, { agent, paseo }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          const ticket = await requireOwnTicket(crew, captain.id, input.ticket);
+          const result = await crew.dependencyRequest(paseo, {
+            from: captain,
+            ticket,
+            to: input.captain,
+            id: input.id,
+            title: input.title,
+            body: input.body,
+          });
+          return {
+            text: result.created
+              ? `Abrí ${result.ticket.id} para ${input.captain}. Te aviso cuando se cierre; mientras, sigue con lo que no dependa de eso o marca tu ticket bloqueado.`
+              : `${result.ticket.id} ya existía (${result.ticket.status}).`,
+          };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
       name: "rfc_submit",
       title: "Entregar RFC",
       description:
@@ -286,6 +326,12 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
             const inspection = await crew.inspector.start(paseo, ticket);
             return {
               text: `Ticket ${input.ticket}: verificando. El Inspector revisa la ronda ${inspection.round} cuando la CI esté en verde; te aviso con su veredicto. No toques las ramas mientras tanto.`,
+            };
+          }
+          if (input.status === "hecho" || input.status === "descartado") {
+            await crew.ticketClosed(paseo, input.ticket);
+            return {
+              text: `Ticket ${input.ticket}: ${input.status}. Archivé sus Marineros.`,
             };
           }
           return { text: `Ticket ${input.ticket}: ${input.status}` };
