@@ -10,7 +10,10 @@ decide desde el Buzón y es el único que ordena un merge.
   Práctico decide: primero por reglas (etiqueta, dominio en el texto) y, si no alcanzan, con un
   agente corto. Si un dominio tiene varios Capitanes, el ticket va al menos cargado.
 - **Capitán.** Un agente de Paseo por dominio con el perfil `captains-capitan`. Escribe su plan en
-  la Bitácora, congela un contrato por ticket y lanza Marineros con `create_agent`.
+  la Bitácora, congela un contrato por ticket y lanza Marineros con `create_agent`. Es un agente de
+  fondo: no aparece entre los hilos, sino en su propia sección de la barra lateral, con un personaje
+  animado que muestra si trabaja, espera o tiene algo en el Buzón. Al hacer clic se abre su chat.
+  Sus Marineros se lanzan con `background: false` y sí son hilos normales.
 - **Marineros.** Agentes de Paseo con el perfil `captains-marinero`: no lanzan agentes, no mergean
   y reportan con `report`, siempre con evidencia en la Bodega.
 - **Capitanía.** Rechaza en código la creación de un Marinero por concurrencia, presupuesto
@@ -58,3 +61,8 @@ Bajo la raíz configurada (por defecto `/var/harness`):
 El plugin mantiene tres perfiles de proveedor en la configuración del daemon y el del Marinero en
 cada estación. Usa `gh`, con la
 sesión de la máquina, para leer PRs, comentar la guía y mergear.
+
+## Créditos
+
+Los personajes vienen de [grok-bot-characters](https://github.com/ThePeeps191/grok-bot-characters)
+(MIT), copiados en `client/vendor`.

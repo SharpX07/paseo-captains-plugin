@@ -1,21 +1,14 @@
-import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
-import { SidebarRow } from "@getpaseo/plugin/client/ui";
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { bridgeScreen } from "./client/bridge-screen";
+import { CaptainScreen } from "./client/captain-screen";
 import { SettingsScreen } from "./client/settings-screen";
-import { BridgeScreen } from "./client/bridge-screen";
-
-function CaptainsItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
-  return (
-    <SidebarRow
-      icon="Anchor"
-      active={currentScreen?.screenId === "status"}
-      onPress={() => openScreen({ screenId: "status" })}
-    />
-  );
-}
+import { CaptainsSidebarItem } from "./client/sidebar";
 
 export default function contribute(client: PluginClientContext) {
-  client.addScreen({ id: "status", title: "Capitanes", Component: BridgeScreen });
-  client.addSidebarHeaderItem({ id: "status", title: "Capitanes", Component: CaptainsItem });
+  const Bridge = bridgeScreen((input) => client.openScreen(input));
+  client.addScreen({ id: "status", title: "Capitanes", Component: Bridge });
+  client.addScreen({ id: "captain", title: "Capitán", Component: CaptainScreen });
+  client.addSidebarHeaderItem({ id: "status", title: "Capitanes", Component: CaptainsSidebarItem });
   client.addSettingsScreen({
     id: "settings",
     title: "Capitanes",
