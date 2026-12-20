@@ -106,6 +106,19 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
               setBudget({ maxConcurrentAgents: value });
             }}
           />
+          <SettingsInput
+            label="Modelos permitidos para Marineros"
+            hint="Separados por comas. Vacío: cualquiera"
+            initialValue={draft.budget.allowedModels.join(", ")}
+            onChangeText={(text) =>
+              setBudget({
+                allowedModels: text
+                  .split(",")
+                  .map((model) => model.trim())
+                  .filter(Boolean),
+              })
+            }
+          />
         </SettingsCard>
       </SettingsSection>
 

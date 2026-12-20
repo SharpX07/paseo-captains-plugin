@@ -22,6 +22,8 @@ const budgetSchema = z.object({
   perCaptainPerDay: z.number().positive().nullable().default(null),
   perDay: z.number().positive().nullable().default(null),
   maxConcurrentAgents: z.number().int().positive().default(8),
+  // Models a Marinero may run on. Empty: any model.
+  allowedModels: z.array(z.string().min(1)).default([]),
 });
 
 export const captainsSettings = defineSettings({

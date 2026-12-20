@@ -116,6 +116,19 @@ export class Crew {
     });
   }
 
+  // Tells Miguel once per Capitán and day that the budget stopped a Marinero.
+  notifyBudget(captain: Captain, reason: string) {
+    const day = new Date().toISOString().slice(0, 10);
+    this.deps.notifications
+      .send({
+        title: `Presupuesto: ${captain.id} no puede lanzar Marineros`,
+        body: reason,
+        key: `budget:${captain.id}:${day}`,
+        open: { type: "screen", screenId: "status", params: { tab: "consumo" } },
+      })
+      .catch((error: unknown) => console.error("[captains] notification failed", error));
+  }
+
   // Tickets
 
   async createTicket(

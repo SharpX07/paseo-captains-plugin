@@ -1,4 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { admitMarinero, admitModel } from "./capitania";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
 import { PROFILE_IDS, roleForProvider } from "./profiles";
 import { marineroPrompt } from "./prompts";
@@ -21,6 +22,10 @@ export function registerHooks(
       const role = roleForProvider(request.config.provider);
       if (!role) return undefined;
       const settings = await crew.settings();
+      if (role === "marinero") {
+        const admission = admitModel(settings, request.config.model ?? undefined);
+        if (!admission.ok) throw new CrewError(admission.reason ?? "Modelo no permitido");
+      }
       const mode = UNATTENDED_MODE[settings.roles[role].provider];
       return {
         ...request,
@@ -63,6 +68,13 @@ export function registerHooks(
             "Un Marinero lo lanza un Capitán con create_agent, como subagente suyo (sin detached).",
           );
         }
+        if (!known && request.reason === "create") {
+          const admission = admitMarinero(state, await crew.settings(), captain.id);
+          if (!admission.ok) {
+            if (admission.budget) crew.notifyBudget(captain, admission.reason ?? "");
+            throw new CrewError(`Capitanía: ${admission.reason}`);
+          }
+        }
         const marinero =
           known ??
           (await crew.enlistMarinero({
@@ -93,6 +105,20 @@ export function registerHooks(
         );
       }
       return undefined;
+    }),
+
+    server.addHook("agent.archive.after", async ({ agent, archivedAt }) => {
+      const state = await crew.state();
+      if (state.marinero(agent.id)) state.archiveMarinero(agent.id, archivedAt);
+    }),
+
+    // A Marinero its Capitán writes to again is working again.
+    server.addHook("agent.turn.before", async ({ agent }) => {
+      const state = await crew.state();
+      const marinero = state.marinero(agent.id);
+      if (marinero && marinero.status !== "trabajando") {
+        state.updateMarinero(agent.id, { status: "trabajando" });
+      }
     }),
 
     server.addHook("agent.turn.after", async ({ agent }, { paseo }) => {

@@ -75,6 +75,9 @@ const MIGRATIONS: string[] = [
     total_cost_usd REAL NOT NULL
   );
   `,
+  `
+  ALTER TABLE marineros ADD COLUMN archived_at TEXT;
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -483,6 +486,31 @@ export class State {
           .all(captainId)
       : this.db.prepare("SELECT * FROM marineros ORDER BY created_at DESC LIMIT 200").all();
     return (rows as Row[]).map(toMarinero);
+  }
+
+  archiveMarinero(agentId: string, at: string): void {
+    this.db.prepare("UPDATE marineros SET archived_at = ? WHERE agent_id = ?").run(at, agentId);
+  }
+
+  // Marineros that hold a runtime: not archived and not reported as finished.
+  busyMarineros(): number {
+    const row = this.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM marineros WHERE archived_at IS NULL AND status = 'trabajando'",
+      )
+      .get() as { n: number };
+    return row.n;
+  }
+
+  marinerosCreatedSince(since: string, captainId?: string): number {
+    const row = (
+      captainId
+        ? this.db
+            .prepare("SELECT COUNT(*) AS n FROM marineros WHERE created_at >= ? AND captain_id = ?")
+            .get(since, captainId)
+        : this.db.prepare("SELECT COUNT(*) AS n FROM marineros WHERE created_at >= ?").get(since)
+    ) as { n: number };
+    return row.n;
   }
 
   updateMarinero(
