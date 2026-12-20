@@ -38,6 +38,10 @@ export async function closeTicket(crew: Crew, paseo: PaseoApi, ticket: Ticket) {
         console.error(`[captains] archive of ${marinero.agentId} failed`, error),
       );
   }
+  // Nothing is left to decide on a closed ticket: its pending asks leave Miguel's Buzón.
+  for (const ask of state.asks("pendiente").filter((item) => item.ticketId === ticket.id)) {
+    state.closeAsk(ask.id, "retirada", `ticket ${ticket.status}`);
+  }
   if (ticket.status === "hecho") {
     for (const [host, ids] of workspaces) {
       const api = await apiFor(crew, paseo, host);

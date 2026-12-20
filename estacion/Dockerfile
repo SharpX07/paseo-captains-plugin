@@ -11,4 +11,5 @@ RUN ln -s /opt/paseo-cli/bin/paseo /usr/local/bin/paseo \
  && node --version && npm --version && claude --version && gh --version | head -1
 COPY station-init /sbin/station-init
 COPY start.sh /home/paseo/start.sh
+COPY fetch-credentials.mjs /opt/estacion/fetch-credentials.mjs
 RUN chmod 755 /sbin/station-init /home/paseo/start.sh && chown paseo:paseo /home/paseo/start.sh

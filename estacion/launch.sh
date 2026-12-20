@@ -21,13 +21,18 @@ sudo iptables -C FORWARD -o "$TAP" -m conntrack --ctstate RELATED,ESTABLISHED -j
 # Rootfs: a copy of the base image per VM, created once.
 [ -f "$VM/rootfs.ext4" ] || cp --sparse=always "$M/rootfs.ext4" "$VM/rootfs.ext4"
 
-# Station drive. The Claude token is the current access token, not the refresh token, so the VM
-# never rotates this machine's login; it lasts until it expires. The password guards the daemon.
+# Claude's access token reaches the VM from the token server below, renewed while it runs. The
+# station drive carries the gh token, the daemon password and the token server's address.
 umask 077
 DRIVE=$(mktemp -d "$VM/drive.XXXX")
 [ -f "$VM/password" ] || head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$VM/password"
+[ -f "$VM/token-secret" ] || head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$VM/token-secret"
+[ -f "$VM/token.pid" ] && kill "$(cat "$VM/token.pid")" 2>/dev/null || true
+nohup node "$(dirname "$(readlink -f "$0")")/token-server.mjs" "$HOST_IP" 8787 "$VM/token-secret" > "$VM/token-server.log" 2>&1 &
+echo $! > "$VM/token.pid"
 {
-  printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$(node -e 'process.stdout.write(require(process.env.HOME+"/.claude/.credentials.json").claudeAiOauth.accessToken)')"
+  printf 'TOKEN_URL=http://%s:8787/credentials\n' "$HOST_IP"
+  printf 'TOKEN_SECRET=%s\n' "$(cat "$VM/token-secret")"
   printf 'GH_TOKEN=%s\n' "$(/usr/bin/gh auth token)"
   printf 'PASEO_PASSWORD=%s\n' "$(cat "$VM/password")"
   printf 'STATION_REPOS="%s"\n' "$REPOS"

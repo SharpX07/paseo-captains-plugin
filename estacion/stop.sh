@@ -3,4 +3,5 @@
 set -euo pipefail
 VM=/var/harness/microvm/vm$1
 [ -f "$VM/pid" ] && kill "$(cat "$VM/pid")" 2>/dev/null || true
-rm -f "$VM/pid" "$VM/station.ext4"
+[ -f "$VM/token.pid" ] && kill "$(cat "$VM/token.pid")" 2>/dev/null || true
+rm -f "$VM/pid" "$VM/token.pid" "$VM/station.ext4"

@@ -20,16 +20,17 @@ paseo host add "tcp://172.16.N.2:6767?password=$(cat /var/harness/microvm/vmN/pa
 
 ## Credenciales
 
-Las credenciales no entran en el rootfs. Cada arranque arma una unidad de solo lectura
-(`vmN/station.ext4`, modo 600) con variables de entorno. La VM las lee al arrancar y no las
-escribe en su disco.
+Las credenciales no entran en el rootfs.
 
-- `CLAUDE_CODE_OAUTH_TOKEN` es el access token vigente de Claude Code de esta máquina, nunca su
-  refresh token. Si la VM refrescara un token copiado, la rotación cerraría la sesión de esta
-  máquina. El access token vence en horas: vuelve a correr `launch.sh` para renovarlo. Para una
-  estación permanente, crea un token propio con `claude setup-token` y ponlo en su lugar.
-- `GH_TOKEN` es el token de `gh` de esta máquina. `git push` lo usa a través de `gh`.
-- `PASEO_PASSWORD` protege el daemon de la VM. Se genera una vez en `vmN/password`.
+- **Claude:** `token-server.mjs` corre en esta máquina, escuchando solo en la IP tap de la VM, y le
+  entrega el access token vigente de Claude Code detrás de un secreto propio (`vmN/token-secret`).
+  La VM lo copia a `~/.claude/.credentials.json` cada 4 minutos. Nunca recibe el refresh token: si
+  la VM refrescara un token copiado, la rotación cerraría la sesión de esta máquina. Cuando al
+  token le quedan menos de 10 minutos, el servidor corre un `claude -p` mínimo aquí para que Claude
+  Code lo renueve, y la VM recibe el nuevo en su siguiente consulta.
+- **GitHub:** `GH_TOKEN` va en una unidad de solo lectura (`vmN/station.ext4`, modo 600) que se
+  arma en cada arranque. `git push` lo usa a través de `gh`.
+- **Daemon:** `PASEO_PASSWORD` protege el daemon de la VM. Se genera una vez en `vmN/password`.
 
 ## Tamaño
 
