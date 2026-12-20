@@ -1,0 +1,17 @@
+#!/bin/bash
+# PID 1 of an estación microVM: mounts, network, then the Paseo daemon as user paseo.
+mount -t proc proc /proc; mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null; mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts; mount -t tmpfs tmpfs /dev/shm; mount -t tmpfs tmpfs /run; mount -t tmpfs tmpfs /tmp
+mkdir -p /run/station && mount -o ro /dev/vdb /run/station
+hostname "$(cat /run/station/hostname 2>/dev/null || echo estacion)"
+ip link set lo up
+ip addr add "$(cat /run/station/guest_cidr)" dev eth0; ip link set eth0 up
+ip route add default via "$(cat /run/station/gateway)"
+printf 'nameserver 168.63.129.16\nnameserver 1.1.1.1\n' > /etc/resolv.conf
+chown -R paseo:paseo /home/paseo
+while true; do
+  setpriv --reuid=1000 --regid=1000 --init-groups env -i HOME=/home/paseo USER=paseo \
+    PATH=/usr/local/bin:/usr/bin:/bin bash /home/paseo/start.sh >> /home/paseo/station.log 2>&1
+  sleep 5
+done
