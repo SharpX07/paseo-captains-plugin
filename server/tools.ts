@@ -18,6 +18,11 @@ const HUMAN_ASK_KINDS = ASK_KINDS.filter(
 const CAPTAIN_STATUSES = TICKET_STATUSES.filter(
   (status): status is Exclude<TicketStatus, "mergeando"> => status !== "mergeando",
 ) as [Exclude<TicketStatus, "mergeando">, ...Exclude<TicketStatus, "mergeando">[]];
+const REPORT_STATUS = {
+  done: "hecho",
+  blocked: "bloqueado",
+  change_request: "cambio_contrato",
+} as const;
 import type { Vigia } from "./vigia";
 
 const MESSAGES_IN_INSPECTION = 12;
@@ -389,17 +394,23 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
       name: "ticket_update",
       title: "Actualizar ticket",
       description:
-        "Marca el estado de uno de tus tickets. Con pr_abierto pasa las URLs de los PRs en orden de merge: el harness los manda al Inspector y, si aprueba, pide a Miguel la orden de merge.",
+        "Marca el estado de uno de tus tickets. Con pr_abierto pasa las URLs de los PRs en orden de merge: el harness los manda al Inspector y, si aprueba, pide a Miguel la orden de merge. Con hecho o descartado cierras el ticket: el harness archiva sus Marineros y libera sus worktrees, salvo los Marineros que pases en keep.",
       input: z.object({
         ticket: z.string().min(1),
         status: z.enum(CAPTAIN_STATUSES),
         summary: z.string().min(1).describe("Una o dos frases en español sobre dónde está"),
         prs: z.array(z.object({ url: z.string().url(), title: z.string().optional() })).optional(),
+        keep: z
+          .array(z.string().min(1))
+          .default([])
+          .describe(
+            "Solo con hecho o descartado: agent_id de los Marineros del ticket que conservas, por ejemplo para pasarlos a otro ticket. Su worktree queda con ellos.",
+          ),
       }),
       async execute(input, { agent, paseo }) {
         try {
           const captain = await captainOf(crew, agent.id);
-          await requireOwnTicket(crew, captain.id, input.ticket);
+          const before = await requireOwnTicket(crew, captain.id, input.ticket);
           if (input.status === "pr_abierto" && !input.prs?.length) {
             throw new CrewError("Con pr_abierto pasa al menos un PR en prs");
           }
@@ -422,9 +433,15 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
             };
           }
           if (input.status === "hecho" || input.status === "descartado") {
-            await crew.ticketClosed(paseo, input.ticket);
+            if (before.status !== "hecho" && before.status !== "descartado") {
+              await crew.ticketEnded(paseo, input.ticket);
+            }
+            const released = await crew.releaseCrew(paseo, input.ticket, input.keep);
+            const kept = input.keep.length > 0 ? ` Conservé: ${input.keep.join(", ")}.` : "";
             return {
-              text: `Ticket ${input.ticket}: ${input.status}. Archivé sus Marineros.`,
+              text: released
+                ? `Ticket ${input.ticket}: ${input.status}. Archivé sus Marineros y liberé sus worktrees.${kept}`
+                : `Ticket ${input.ticket}: ${input.status}. No pude alcanzar algún host para archivar todo; el harness lo reintenta solo.${kept}`,
             };
           }
           return { text: `Ticket ${input.ticket}: ${input.status}` };
@@ -468,12 +485,7 @@ export function marineroTools(crew: Crew, vigia: Vigia): AgentToolDefinition[] {
           if (input.status === "done" && input.evidence.length === 0) {
             throw new CrewError("Con done pasa al menos una ruta de evidencia");
           }
-          const status =
-            input.status === "done"
-              ? "hecho"
-              : input.status === "blocked"
-                ? "bloqueado"
-                : "cambio_contrato";
+          const status = REPORT_STATUS[input.status];
           if (input.ticket && input.ticket !== marinero.ticketId) {
             const ticket = (await crew.state()).ticket(input.ticket);
             if (!ticket || ticket.captainId !== marinero.captainId) {

@@ -91,6 +91,9 @@ export default function contribute(server: PluginServerContext) {
     crew.merger
       .sweep(paseo)
       .catch((error: unknown) => console.error("[captains] merge sweep failed", error));
+    crew
+      .sweepClosed(paseo)
+      .catch((error: unknown) => console.error("[captains] closed-ticket sweep failed", error));
     crew.stations
       .sweep(paseo)
       .catch((error: unknown) => console.error("[captains] station sweep failed", error));

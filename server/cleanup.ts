@@ -6,24 +6,51 @@ import type { Ticket } from "./state";
 
 const DAY_MS = 24 * 60 * 60_000;
 
-// What happens when a ticket closes. Its Marineros are archived: a closed ticket needs no crew.
-// A merged ticket also gives back the worktrees its Marineros used, unless some other live agent
-// still works in one. A discarded ticket keeps its worktrees, in case Miguel wants to look.
-export async function closeTicket(crew: Crew, paseo: PaseoApi, ticket: Ticket) {
+// What happens when a ticket closes, in two parts.
+//
+// endTicket runs once, when the ticket reaches hecho or descartado: its pending asks leave the
+// Buzón and whoever filed it as a Dependency Request hears about it.
+//
+// releaseCrew archives the ticket's Marineros and gives back their worktrees. The Capitán decides
+// what to keep: it closes the ticket with ticket_update and lists in `keep` the Marineros it still
+// wants, whose worktrees stay because a live agent works in them. When a ticket closes without the
+// Capitán (Miguel's merge order, an RFC decision), the sweep releases everything once the grace
+// period passes. It returns false while some host could not be reached, so the sweep retries.
+export async function endTicket(crew: Crew, paseo: PaseoApi, ticket: Ticket) {
   const state = await crew.state();
+  for (const ask of state.asks("pendiente").filter((item) => item.ticketId === ticket.id)) {
+    state.closeAsk(ask.id, "retirada", `ticket ${ticket.status}`);
+  }
+  await notifyDependents(crew, paseo, ticket);
+}
+
+export async function releaseCrew(
+  crew: Crew,
+  paseo: PaseoApi,
+  ticket: Ticket,
+  keep: ReadonlySet<string> = new Set(),
+): Promise<boolean> {
+  const state = await crew.state();
+  let complete = true;
   const marineros = state
     .marineros(ticket.captainId ?? undefined)
     // A Marinero still working was handed other work: it stays.
     .filter(
       (marinero) =>
-        marinero.ticketId === ticket.id && !marinero.archivedAt && marinero.status !== "trabajando",
+        marinero.ticketId === ticket.id &&
+        !marinero.archivedAt &&
+        marinero.status !== "trabajando" &&
+        !keep.has(marinero.agentId),
     );
   // Workspaces by host: "" is this daemon, otherwise an estación's serverId.
   const workspaces = new Map<string, Set<string>>();
   for (const marinero of marineros) {
     const host = marinero.serverId ?? "";
     const api = await apiFor(crew, paseo, host);
-    if (!api) continue;
+    if (!api) {
+      complete = false;
+      continue;
+    }
     const ref = api.agents.ref(marinero.agentId);
     await ref.refresh().catch(() => null);
     if (ref.workspaceId) {
@@ -34,25 +61,24 @@ export async function closeTicket(crew: Crew, paseo: PaseoApi, ticket: Ticket) {
     await ref
       .archive()
       .then(({ archivedAt }) => state.archiveMarinero(marinero.agentId, archivedAt))
-      .catch((error: unknown) =>
-        console.error(`[captains] archive of ${marinero.agentId} failed`, error),
-      );
+      .catch((error: unknown) => {
+        complete = false;
+        console.error(`[captains] archive of ${marinero.agentId} failed`, error);
+      });
   }
-  // Nothing is left to decide on a closed ticket: its pending asks leave Miguel's Buzón.
-  for (const ask of state.asks("pendiente").filter((item) => item.ticketId === ticket.id)) {
-    state.closeAsk(ask.id, "retirada", `ticket ${ticket.status}`);
-  }
-  if (ticket.status === "hecho") {
-    for (const [host, ids] of workspaces) {
-      const api = await apiFor(crew, paseo, host);
-      if (!api) continue;
-      for (const workspaceId of ids) await releaseWorktree(crew, api, host, workspaceId);
+  for (const [host, ids] of workspaces) {
+    const api = await apiFor(crew, paseo, host);
+    if (!api) {
+      complete = false;
+      continue;
     }
+    for (const workspaceId of ids) await releaseWorktree(crew, api, host, workspaceId);
   }
-  await notifyDependents(crew, paseo, ticket);
+  if (complete) state.markTicketCleaned(ticket.id);
+  return complete;
 }
 
-// An estación that is offline keeps its Marineros until the next close; nothing here retries.
+// An estación that is offline keeps its Marineros; releaseCrew reports it and the sweep retries.
 async function apiFor(crew: Crew, paseo: PaseoApi, host: string): Promise<PaseoApi | null> {
   if (!host) return paseo;
   return crew.stations.api(paseo, host).catch((error: unknown) => {

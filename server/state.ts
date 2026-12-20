@@ -119,6 +119,13 @@ const MIGRATIONS: string[] = [
   ALTER TABLE marineros ADD COLUMN server_id TEXT;
   ALTER TABLE marineros ADD COLUMN turn_at TEXT;
   `,
+  // cleaned_at: the crew of a closed ticket was released. merged_notice_at: its Capitán heard
+  // that its PRs were merged outside the Buzón. Tickets closed before this version count as clean.
+  `
+  ALTER TABLE tickets ADD COLUMN cleaned_at TEXT;
+  ALTER TABLE tickets ADD COLUMN merged_notice_at TEXT;
+  UPDATE tickets SET cleaned_at = updated_at WHERE status IN ('hecho', 'descartado');
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -192,6 +199,8 @@ export interface Ticket {
   prs: Pr[];
   createdAt: string;
   updatedAt: string;
+  cleanedAt: string | null;
+  mergedNoticeAt: string | null;
 }
 
 export const ASK_KINDS = [
@@ -354,6 +363,8 @@ function toTicket(row: Row): Ticket {
     prs: JSON.parse(str(row.prs_json)) as Pr[],
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
+    cleanedAt: strOrNull(row.cleaned_at),
+    mergedNoticeAt: strOrNull(row.merged_notice_at),
   };
 }
 
@@ -532,6 +543,14 @@ export class State {
         id,
       );
     return this.ticket(id);
+  }
+
+  markTicketCleaned(id: string) {
+    this.db.prepare("UPDATE tickets SET cleaned_at = ? WHERE id = ?").run(now(), id);
+  }
+
+  markMergedNotice(id: string) {
+    this.db.prepare("UPDATE tickets SET merged_notice_at = ? WHERE id = ?").run(now(), id);
   }
 
   // Asks (Buzón)

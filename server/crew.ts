@@ -14,7 +14,7 @@ import {
 import { prFacts } from "./github";
 import type { Started } from "./harness";
 import { Inspector, type Verdict } from "./inspector";
-import { closeTicket } from "./cleanup";
+import { endTicket, releaseCrew } from "./cleanup";
 import { Merger } from "./merger";
 import { type Route, routeByRules, routeWithPractico } from "./practico";
 import { captainPrompt, ticketMessage } from "./prompts";
@@ -39,7 +39,24 @@ export const CONTRACT_YES = "Aprobar";
 export const CONTRACT_NO = "Rechazar";
 export const MERGE_NO = "Todavía no";
 
+const CLOSED_STATUSES = new Set<string>(["hecho", "descartado"]);
+// Tickets whose PRs the harness has not been told to merge: a merge on GitHub surprises it.
+const WATCH_MERGE_STATUSES = new Set<string>(["verificando", "pr_abierto"]);
+const RELEASE_RETRY_MS = 10 * 60_000;
+const MERGE_CHECK_MS = 5 * 60_000;
+
+// What a Capitán reads whenever a ticket of its own closes or should close.
+export const CLOSE_HINT =
+  "Para cerrarlo usa ticket_update con hecho o descartado; en keep pasa los Marineros que quieras conservar con su worktree. El resto se archiva y sus worktrees se liberan. Si no lo cierras tú, el harness libera todo cuando pasa el plazo de gracia.";
+
 export type PaseoApi = PluginHandlerContext["paseo"];
+
+function turnRole(captain: unknown, marinero: unknown, tagged: string | undefined) {
+  if (captain) return "capitan";
+  if (marinero) return "marinero";
+  if (tagged === "inspector" || tagged === "practico") return tagged;
+  return null;
+}
 type Notifications = PluginServerContext["notifications"];
 
 // Tickets a Capitán still has to move.
@@ -83,13 +100,59 @@ export class Crew {
     this.stations = new Stations(this);
   }
 
-  // Archives the crew of a ticket that just closed and tells whoever was waiting on it.
-  async ticketClosed(paseo: PaseoApi, ticketId: string) {
+  // Once, when a ticket reaches hecho or descartado: asks out of the Buzón, dependents told.
+  async ticketEnded(paseo: PaseoApi, ticketId: string) {
     const ticket = (await this.state()).ticket(ticketId);
-    if (!ticket || (ticket.status !== "hecho" && ticket.status !== "descartado")) return;
-    await closeTicket(this, paseo, ticket).catch((error: unknown) =>
-      console.error(`[captains] closing ${ticketId} failed`, error),
+    if (!ticket || !CLOSED_STATUSES.has(ticket.status)) return;
+    await endTicket(this, paseo, ticket).catch((error: unknown) =>
+      console.error(`[captains] ending ${ticketId} failed`, error),
     );
+  }
+
+  // Archives the Marineros of a closed ticket except `keep`, and gives back their worktrees.
+  async releaseCrew(paseo: PaseoApi, ticketId: string, keep: string[] = []): Promise<boolean> {
+    const ticket = (await this.state()).ticket(ticketId);
+    if (!ticket || !CLOSED_STATUSES.has(ticket.status)) return false;
+    return releaseCrew(this, paseo, ticket, new Set(keep)).catch((error: unknown) => {
+      console.error(`[captains] releasing the crew of ${ticketId} failed`, error);
+      return false;
+    });
+  }
+
+  private readonly releaseTriedAt = new Map<string, number>();
+  private mergeCheckAt = 0;
+
+  // Closed tickets whose Capitán did not close them within the grace period lose their whole crew;
+  // a release that could not reach a host is retried. Tickets whose PRs were merged on GitHub,
+  // outside the Buzón, are reported to their Capitán once: the Capitán decides whether to close.
+  async sweepClosed(paseo: PaseoApi) {
+    const state = await this.state();
+    const graceMs = (await this.deps.settings()).closeGraceHours * 60 * 60_000;
+    for (const ticket of state.tickets()) {
+      if (!CLOSED_STATUSES.has(ticket.status) || ticket.cleanedAt) continue;
+      if (Date.now() - Date.parse(ticket.updatedAt) < graceMs) continue;
+      if (Date.now() - (this.releaseTriedAt.get(ticket.id) ?? 0) < RELEASE_RETRY_MS) continue;
+      this.releaseTriedAt.set(ticket.id, Date.now());
+      if (await this.releaseCrew(paseo, ticket.id)) {
+        console.log(`[captains] released the crew of ${ticket.id} after the grace period`);
+      }
+    }
+    if (Date.now() - this.mergeCheckAt < MERGE_CHECK_MS) return;
+    this.mergeCheckAt = Date.now();
+    for (const ticket of state.tickets()) {
+      if (!WATCH_MERGE_STATUSES.has(ticket.status) || ticket.mergedNoticeAt) continue;
+      if (ticket.prs.length === 0) continue;
+      const facts = await Promise.all(ticket.prs.map((pr) => prFacts(pr.url))).catch(() => null);
+      if (!facts?.every((pr) => pr.state === "MERGED")) continue;
+      const captain = ticket.captainId ? state.captain(ticket.captainId) : null;
+      if (!captain?.agentId) continue;
+      await this.tell(
+        paseo,
+        captain,
+        `[Buzón] Los PRs de ${ticket.id} se mergearon en GitHub, fuera del Buzón (${ticket.prs.map((pr) => pr.url).join(", ")}). Si el ticket está terminado, ciérralo. ${CLOSE_HINT}`,
+      );
+      state.markMergedNotice(ticket.id);
+    }
   }
 
   // A ticket in another Capitán's domain, filed on behalf of one of this Capitán's tickets. Its
@@ -308,10 +371,12 @@ export class Crew {
         ticket,
         labels,
         captains,
-      }).catch((error: unknown): Route => ({
-        kind: "ask",
-        reason: `El Práctico falló: ${error instanceof Error ? error.message : String(error)}`,
-      }));
+      }).catch(
+        (error: unknown): Route => ({
+          kind: "ask",
+          reason: `El Práctico falló: ${error instanceof Error ? error.message : String(error)}`,
+        }),
+      );
     }
     if (route.kind === "captain") {
       const by = route.by === "rules" ? "reglas" : "Práctico";
@@ -450,77 +515,92 @@ export class Crew {
   async answerAsk(paseo: PaseoApi, id: string, answer: string): Promise<Ask> {
     const state = await this.state();
     const pending = state.ask(id);
-    if (pending?.kind === "merge" && pending.status === "pendiente" && answer === MERGE_YES) {
-      const ticket = pending.ticketId ? state.ticket(pending.ticketId) : null;
-      if (!ticket || ticket.prs.length === 0) throw new CrewError("El ticket no tiene PRs");
-      const settings = await this.deps.settings();
-      const changed = settings.verification.inspector ? await this.headsChanged(ticket) : false;
-      const closed = state.closeAsk(id, "respondida", answer);
-      if (!closed) throw new CrewError(`El ask ${id} ya estaba cerrado`);
-      if (changed) {
-        // Zero trust: the merge order covers what the Inspector approved, not later pushes.
-        await this.inspector.start(paseo, ticket);
-        await this.deliverAsk(
-          paseo,
-          closed,
-          `[Buzón] Miguel ordenó mergear ${ticket.id}, pero los PRs cambiaron desde que el Inspector los aprobó. Lancé otra ronda del Inspector; si aprueba, Miguel recibe otra vez la orden de merge.`,
-        );
+    if (pending?.status === "pendiente") {
+      if (pending.kind === "merge" && answer === MERGE_YES) {
+        return this.answerMerge(paseo, pending, answer);
+      }
+      if (pending.kind === "rfc" && pending.proposal) {
+        const closed = this.closeOrThrow(state, id, answer);
+        await this.decideRfc(paseo, closed, answer);
         return closed;
       }
-      state.updateTicket(ticket.id, { status: "mergeando" });
-      this.merger
-        .advance(paseo, ticket.id)
-        .catch((error: unknown) => console.error(`[captains] merge ${ticket.id} failed`, error));
-      return closed;
-    }
-    if (pending?.kind === "rfc" && pending.status === "pendiente" && pending.proposal) {
-      const closed = state.closeAsk(id, "respondida", answer);
-      if (!closed) throw new CrewError(`El ask ${id} ya estaba cerrado`);
-      await this.decideRfc(paseo, closed, answer);
-      return closed;
-    }
-    if (pending?.kind === "contrato" && pending.status === "pendiente" && pending.proposal) {
-      const approved = answer === CONTRACT_YES;
-      const closed = state.closeAsk(id, "respondida", answer);
-      if (!closed) throw new CrewError(`El ask ${id} ya estaba cerrado`);
-      if (!approved) {
-        await this.deliverAsk(
-          paseo,
-          closed,
-          `[Buzón] Miguel no aprobó la enmienda (${id}): ${answer}. El contrato vigente no cambia.`,
-        );
-        return closed;
+      if (pending.kind === "contrato" && pending.proposal) {
+        return this.answerAmendment(paseo, id, answer);
       }
-      const captain = closed.captainId ? state.captain(closed.captainId) : null;
-      const proposal = closed.proposal as { body: unknown; reason: string };
-      if (!captain || !closed.ticketId)
-        throw new CrewError("La enmienda no tiene Capitán o ticket");
-      const frozen = await this.freezeContract({
-        captain,
-        ticketId: closed.ticketId,
-        body: contractBodySchema.parse(proposal.body),
-        amendment: { ask: closed, reason: proposal.reason },
-      });
-      await this.deliverAsk(
-        paseo,
-        closed,
-        `[Buzón] Miguel aprobó la enmienda: ${frozen.relative} está congelado. Avisa a los Marineros afectados del cambio, o relánzalos, para que trabajen sobre v${frozen.version}.`,
-      );
-      return closed;
-    }
-    if (pending?.kind === "ruteo" && pending.status === "pendiente") {
-      const ticket = pending.ticketId ? state.ticket(pending.ticketId) : null;
-      const captain = state.captain(answer);
-      if (!ticket || !captain?.agentId) throw new CrewError(`No hay Capitán ${answer}`);
-      const routed = state.closeAsk(id, "respondida", answer);
-      if (!routed) throw new CrewError(`El ask ${id} ya estaba cerrado`);
-      await this.assign(paseo, ticket, captain, "lo decidió Miguel");
-      return routed;
+      if (pending.kind === "ruteo") return this.answerRouting(paseo, pending, answer);
     }
     const ask = state.closeAsk(id, "respondida", answer);
     if (!ask) throw new CrewError(`El ask ${id} no existe o ya está cerrado`);
     await this.deliverAsk(paseo, ask, `[Buzón] Respuesta de Miguel a ${ask.id}: ${answer}`);
     return ask;
+  }
+
+  private closeOrThrow(state: State, id: string, answer: string): Ask {
+    const closed = state.closeAsk(id, "respondida", answer);
+    if (!closed) throw new CrewError(`El ask ${id} ya estaba cerrado`);
+    return closed;
+  }
+
+  private async answerMerge(paseo: PaseoApi, pending: Ask, answer: string): Promise<Ask> {
+    const state = await this.state();
+    const ticket = pending.ticketId ? state.ticket(pending.ticketId) : null;
+    if (!ticket || ticket.prs.length === 0) throw new CrewError("El ticket no tiene PRs");
+    const settings = await this.deps.settings();
+    const changed = settings.verification.inspector ? await this.headsChanged(ticket) : false;
+    const closed = this.closeOrThrow(state, pending.id, answer);
+    if (changed) {
+      // Zero trust: the merge order covers what the Inspector approved, not later pushes.
+      await this.inspector.start(paseo, ticket);
+      await this.deliverAsk(
+        paseo,
+        closed,
+        `[Buzón] Miguel ordenó mergear ${ticket.id}, pero los PRs cambiaron desde que el Inspector los aprobó. Lancé otra ronda del Inspector; si aprueba, Miguel recibe otra vez la orden de merge.`,
+      );
+      return closed;
+    }
+    state.updateTicket(ticket.id, { status: "mergeando" });
+    this.merger
+      .advance(paseo, ticket.id)
+      .catch((error: unknown) => console.error(`[captains] merge ${ticket.id} failed`, error));
+    return closed;
+  }
+
+  private async answerAmendment(paseo: PaseoApi, id: string, answer: string): Promise<Ask> {
+    const state = await this.state();
+    const closed = this.closeOrThrow(state, id, answer);
+    if (answer !== CONTRACT_YES) {
+      await this.deliverAsk(
+        paseo,
+        closed,
+        `[Buzón] Miguel no aprobó la enmienda (${id}): ${answer}. El contrato vigente no cambia.`,
+      );
+      return closed;
+    }
+    const captain = closed.captainId ? state.captain(closed.captainId) : null;
+    const proposal = closed.proposal as { body: unknown; reason: string };
+    if (!captain || !closed.ticketId) throw new CrewError("La enmienda no tiene Capitán o ticket");
+    const frozen = await this.freezeContract({
+      captain,
+      ticketId: closed.ticketId,
+      body: contractBodySchema.parse(proposal.body),
+      amendment: { ask: closed, reason: proposal.reason },
+    });
+    await this.deliverAsk(
+      paseo,
+      closed,
+      `[Buzón] Miguel aprobó la enmienda: ${frozen.relative} está congelado. Avisa a los Marineros afectados del cambio, o relánzalos, para que trabajen sobre v${frozen.version}.`,
+    );
+    return closed;
+  }
+
+  private async answerRouting(paseo: PaseoApi, pending: Ask, answer: string): Promise<Ask> {
+    const state = await this.state();
+    const ticket = pending.ticketId ? state.ticket(pending.ticketId) : null;
+    const captain = state.captain(answer);
+    if (!ticket || !captain?.agentId) throw new CrewError(`No hay Capitán ${answer}`);
+    const routed = this.closeOrThrow(state, pending.id, answer);
+    await this.assign(paseo, ticket, captain, "lo decidió Miguel");
+    return routed;
   }
 
   async retireExpiredAsks(paseo: PaseoApi) {
@@ -772,12 +852,12 @@ export class Crew {
     if (!option) {
       const discard = answer === RFC_NONE;
       state.updateTicket(ticket.id, { status: discard ? "descartado" : "planificando" });
-      if (discard) await this.ticketClosed(paseo, ticket.id);
+      if (discard) await this.ticketEnded(paseo, ticket.id);
       await this.deliverAsk(
         paseo,
         ask,
         discard
-          ? `[Buzón] Miguel no eligió ninguna opción del RFC de ${ticket.id}. El spike queda descartado.`
+          ? `[Buzón] Miguel no eligió ninguna opción del RFC de ${ticket.id}. El spike queda descartado. ${CLOSE_HINT}`
           : `[Buzón] Miguel respondió al RFC de ${ticket.id}: ${answer}. Ajusta el RFC y vuelve a entregarlo con rfc_submit.`,
       );
       return;
@@ -795,11 +875,11 @@ export class Crew {
       `${captain.id}: RFC de ${ticket.id} aprobado (${option.name}, ${ask.id})`,
     );
     state.updateTicket(ticket.id, { status: "hecho", summary: `RFC aprobado: ${option.name}` });
-    await this.ticketClosed(paseo, ticket.id);
+    await this.ticketEnded(paseo, ticket.id);
     await this.deliverAsk(
       paseo,
       ask,
-      `[Buzón] Miguel aprobó la opción ${option.name} del RFC de ${ticket.id}. Te llegan sus tickets: ${option.tickets.map((proposed) => proposed.id).join(", ")}. El RFC aprobado (${document}) es su entrada: congela cada contrato a partir de él.`,
+      `[Buzón] Miguel aprobó la opción ${option.name} del RFC de ${ticket.id}. Te llegan sus tickets: ${option.tickets.map((proposed) => proposed.id).join(", ")}. El RFC aprobado (${document}) es su entrada: congela cada contrato a partir de él. El spike queda hecho. ${CLOSE_HINT}`,
     );
     for (const proposed of option.tickets) {
       await this.createTicket(paseo, {
@@ -823,13 +903,7 @@ export class Crew {
     const captain = state.captainByAgent(agentId);
     const marinero = captain ? null : state.marinero(agentId);
     const tagged = (metadata.captains ?? {}) as { role?: string; captain?: string };
-    const role = captain
-      ? "capitan"
-      : marinero
-        ? "marinero"
-        : tagged.role === "inspector" || tagged.role === "practico"
-          ? tagged.role
-          : null;
+    const role = turnRole(captain, marinero, tagged.role);
     if (!role) return;
     const ref = paseo.agents.ref(agentId);
     await ref.refresh();

@@ -1,4 +1,4 @@
-import type { Crew, PaseoApi } from "./crew";
+import { CLOSE_HINT, type Crew, type PaseoApi } from "./crew";
 import { deleteBranch, mergePr, openPrsOnBase, prFacts, retargetPr, updateBranch } from "./github";
 import type { Ticket } from "./state";
 
@@ -54,13 +54,13 @@ export class Merger {
         return;
       }
       state.updateTicket(ticket.id, { status: "hecho" });
-      await this.crew.ticketClosed(paseo, ticket.id);
+      await this.crew.ticketEnded(paseo, ticket.id);
       const captain = ticket.captainId ? state.captain(ticket.captainId) : null;
       if (captain?.agentId) {
         await this.crew.tell(
           paseo,
           captain,
-          `[Buzón] ${ticket.id} está mergeado (${ticket.prs.map((pr) => pr.url).join(", ")}). Actualiza tu plan.md y archiva los Marineros que ya no necesites.`,
+          `[Buzón] ${ticket.id} está mergeado (${ticket.prs.map((pr) => pr.url).join(", ")}). Actualiza tu plan.md y cierra el ticket. ${CLOSE_HINT}`,
         );
       }
     } finally {
