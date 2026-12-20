@@ -622,7 +622,9 @@ export function Tickets({
           colors={colors}
           title="Ningún ticket aquí"
           hint={
-            filter === "open" ? "Crea uno o espera a que llegue de Linear o GitHub." : undefined
+            filter === "open"
+              ? "Crea uno con Nuevo ticket. También nacen de un RFC elegido o de una dependencia entre Capitanes."
+              : undefined
           }
         />
       ) : (
