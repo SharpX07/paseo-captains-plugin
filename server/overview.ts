@@ -16,11 +16,13 @@ export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
           .catch(() => null);
         agentStatus = refreshed?.agent.status ?? null;
       }
-      return {
-        ...captain,
+      // The rows are fresh from the database, so they take the extra fields in place.
+      return Object.assign(captain, {
         agentStatus,
-        marineros: marineros.filter((marinero) => marinero.captainId === captain.id).length,
-      };
+        marineros: marineros.filter(
+          (marinero) => marinero.captainId === captain.id && !marinero.archivedAt,
+        ).length,
+      });
     }),
   );
   return {
@@ -28,8 +30,7 @@ export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
     tickets: state.tickets().map((ticket) => {
       const inspection = state.latestInspection(ticket.id);
       const verdict = inspection?.verdict as { resumen?: string } | null | undefined;
-      return {
-        ...ticket,
+      return Object.assign(ticket, {
         inspection: inspection
           ? {
               round: inspection.round,
@@ -38,7 +39,7 @@ export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
               reportPath: inspection.reportPath,
             }
           : null,
-      };
+      });
     }),
     asks: state.asks(),
     marineros,

@@ -200,7 +200,10 @@ export class Crew {
 
   // Captains
 
-  async createCaptain(paseo: PaseoApi, input: { id: string; domain: string; repo: string }) {
+  async createCaptain(
+    paseo: PaseoApi,
+    input: { id: string; domain: string; repo: string; avatarShape?: string; avatarColor?: string },
+  ) {
     const state = await this.state();
     if (state.captain(input.id)) throw new CrewError(`Ya existe el Capitán ${input.id}`);
     const repo = path.resolve(input.repo);
@@ -233,11 +236,21 @@ export class Crew {
       config: { provider: providerFor(settings, "capitan") },
       cwd: repo,
       title: `Capitán ${input.id}`,
+      // A Capitán is not a thread: the app shows it in its own sidebar section, and opens its
+      // chat by id. Its Marineros pass background false so they stay ordinary threads.
+      background: true,
       labels: { "captains.role": "capitan", "captains.captain": input.id },
       metadata: { captains: { role: "capitan", captain: input.id } },
     });
     state.setCaptainAgent(captain.id, agent.id);
     return state.captain(captain.id)!;
+  }
+
+  async setCaptainAvatar(id: string, avatar: { shape: string; color: string }) {
+    const state = await this.state();
+    if (!state.captain(id)) throw new CrewError(`No existe el Capitán ${id}`);
+    state.setCaptainAvatar(id, avatar);
+    return state.captain(id)!;
   }
 
   async captainPromptFor(captain: Captain) {

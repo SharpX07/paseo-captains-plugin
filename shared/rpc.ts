@@ -1,5 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { AVATAR_COLORS, AVATAR_SHAPES } from "./avatar";
 
 // Ids end up in paths and branch names, so they stay lowercase slugs.
 const slug = z
@@ -18,7 +19,14 @@ export const captainSchema = z.object({
   repo: z.string(),
   agentId: z.string().nullable(),
   createdAt: z.string(),
+  // Last time the Vigía or its heartbeat wrote to this Capitán.
+  wokenAt: z.string().nullable().optional(),
+  avatarShape: z.string().nullable().optional(),
+  avatarColor: z.string().nullable().optional(),
 });
+
+const avatarShape = z.enum(AVATAR_SHAPES);
+const avatarColor = z.enum(AVATAR_COLORS);
 
 export const ticketSchema = z.object({
   id: z.string(),
@@ -76,6 +84,7 @@ export const marineroSchema = z.object({
   updatedAt: z.string(),
   // The estación it runs on, when it does not run on this daemon.
   serverId: z.string().nullable().optional(),
+  archivedAt: z.string().nullable().optional(),
 });
 
 export const usageSchema = z.object({
@@ -99,7 +108,15 @@ export const createCaptainRpc = defineRpc({
     id: slug.describe("Nombre del Capitán, como capitan-pagos"),
     domain: slug.describe("Dominio que gobierna, como pagos"),
     repo: z.string().trim().min(1).describe("Ruta absoluta del repo del dominio"),
+    avatarShape: avatarShape.optional(),
+    avatarColor: avatarColor.optional(),
   }),
+  output: captainSchema,
+});
+
+export const updateCaptainAvatarRpc = defineRpc({
+  name: "captains.captain.avatar.update",
+  input: z.object({ id: z.string(), shape: avatarShape, color: avatarColor }),
   output: captainSchema,
 });
 

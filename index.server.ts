@@ -4,7 +4,13 @@ import { Crew, type PaseoApi } from "./server/crew";
 import { start, status } from "./server/harness";
 import { registerHooks } from "./server/hooks";
 import { overview } from "./server/overview";
-import { answerAskRpc, createCaptainRpc, createTicketRpc, overviewRpc } from "./shared/rpc";
+import {
+  answerAskRpc,
+  createCaptainRpc,
+  createTicketRpc,
+  overviewRpc,
+  updateCaptainAvatarRpc,
+} from "./shared/rpc";
 import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
 
@@ -61,6 +67,9 @@ export default function contribute(server: PluginServerContext) {
     remember(context.paseo);
     return crew.createCaptain(context.paseo, input);
   });
+  server.handle(updateCaptainAvatarRpc, async (input) =>
+    crew.setCaptainAvatar(input.id, { shape: input.shape, color: input.color }),
+  );
   server.handle(createTicketRpc, async (input, context) => {
     remember(context.paseo);
     return crew.createTicket(context.paseo, input);

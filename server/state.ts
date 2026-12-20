@@ -126,6 +126,11 @@ const MIGRATIONS: string[] = [
   ALTER TABLE tickets ADD COLUMN merged_notice_at TEXT;
   UPDATE tickets SET cleaned_at = updated_at WHERE status IN ('hecho', 'descartado');
   `,
+  // The Capitán's character in the app. Null means one derived from its id.
+  `
+  ALTER TABLE captains ADD COLUMN avatar_shape TEXT;
+  ALTER TABLE captains ADD COLUMN avatar_color TEXT;
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -138,6 +143,8 @@ export interface Captain {
   createdAt: string;
   // Last time the Vigía or its heartbeat wrote to this Capitán.
   wokenAt: string | null;
+  avatarShape: string | null;
+  avatarColor: string | null;
 }
 
 export const TICKET_STATUSES = [
@@ -318,6 +325,8 @@ function toCaptain(row: Row): Captain {
     agentId: strOrNull(row.agent_id),
     createdAt: str(row.created_at),
     wokenAt: strOrNull(row.woken_at),
+    avatarShape: strOrNull(row.avatar_shape),
+    avatarColor: strOrNull(row.avatar_color),
   };
 }
 
@@ -438,11 +447,32 @@ export class State {
 
   // Captains
 
-  insertCaptain(input: { id: string; domain: string; repo: string }): Captain {
+  insertCaptain(input: {
+    id: string;
+    domain: string;
+    repo: string;
+    avatarShape?: string;
+    avatarColor?: string;
+  }): Captain {
     this.db
-      .prepare("INSERT INTO captains (id, domain, repo, created_at) VALUES (?, ?, ?, ?)")
-      .run(input.id, input.domain, input.repo, now());
+      .prepare(
+        "INSERT INTO captains (id, domain, repo, avatar_shape, avatar_color, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        input.id,
+        input.domain,
+        input.repo,
+        input.avatarShape ?? null,
+        input.avatarColor ?? null,
+        now(),
+      );
     return this.captain(input.id)!;
+  }
+
+  setCaptainAvatar(id: string, avatar: { shape: string; color: string }): void {
+    this.db
+      .prepare("UPDATE captains SET avatar_shape = ?, avatar_color = ? WHERE id = ?")
+      .run(avatar.shape, avatar.color, id);
   }
 
   setCaptainAgent(id: string, agentId: string): void {
