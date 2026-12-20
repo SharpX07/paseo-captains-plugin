@@ -340,7 +340,14 @@ export class Stations {
       );
     }
     if (wanted) {
-      const station = stations.find((item) => item.serverId === wanted || item.label === wanted);
+      // A label like "estacion-vm1 (microVM)" also answers to its first word.
+      const name = wanted.trim().toLowerCase();
+      const station = stations.find(
+        (item) =>
+          item.serverId === wanted ||
+          item.label.toLowerCase() === name ||
+          item.label.toLowerCase().split(/\s+/)[0] === name,
+      );
       if (!station) {
         throw new Error(
           `No hay una estación ${wanted} en línea. En línea: ${stations.map((item) => item.label).join(", ")}`,

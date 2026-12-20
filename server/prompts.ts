@@ -146,6 +146,8 @@ export function stationMarineroPrompt({ captainId, ticketId, task }: StationMari
 - Nunca mergees, nunca hagas push a la rama base y nunca uses --force. Cero secretos.
 - No lances agentes. Si tu Capitán te escribe con correcciones, aplícalas en la misma rama.
 - Haz commit y push de tu rama antes de reportar done: tu Capitán revisa el trabajo en GitHub.
+- Otros Marineros comparten esta máquina: tus archivos temporales van en una carpeta propia (mktemp -d), nunca en un nombre fijo de /tmp.
+- No hay herramienta report aquí: tu reporte es el bloque de abajo.
 - Termina cada turno con este bloque, y nada después de él. done lleva al menos una evidencia: el comando de test y su resultado, o el commit.
 
 ${STATION_REPORT_TEMPLATE}

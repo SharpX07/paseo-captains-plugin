@@ -23,7 +23,8 @@ decide desde el Buzón y es el único que ordena un merge.
   están los clones; por defecto la misma ruta que aquí) y `captains.maxMarineros` (por defecto 4).
   La estación usa sus propias credenciales de agente y de `gh`. Su evidencia son citas
   (comandos, commits, PR, CI) y no archivos de la Bodega. El presupuesto vale igual; la memoria,
-  el disco y el límite de agentes de esta máquina no.
+  el disco y el límite de agentes de esta máquina no. Una estación puede ser una microVM Firecracker
+  en esta misma máquina: ver `captains/estacion` en el repo del harness.
 - **Despertar.** Por defecto, el aviso nativo de Paseo. Con el modo Vigía, los resultados de rutina
   llegan agrupados y los fallos, bloqueos, cambios de contrato y permisos, al instante. Un latido
   despierta a un Capitán inactivo con tickets en curso.

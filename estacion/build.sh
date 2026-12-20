@@ -10,7 +10,7 @@ sudo mkdir -p "$M" && sudo chown "$(id -un)" "$M"; mkdir -p "$B"
   tar xz -C "$M" --strip-components=1 "release-$FC-x86_64/firecracker-$FC-x86_64" && mv -f "$M/firecracker-$FC-x86_64" "$M/firecracker" 2>/dev/null || true
 [ -f "$M/vmlinux" ] || curl -fsSL -o "$M/vmlinux" "https://s3.amazonaws.com/spec.ccfc.min/$KERNEL"
 cp "$HERE/Dockerfile" "$HERE/station-init" "$HERE/start.sh" "$B/"
-cp /usr/bin/node "$B/node"; cp /usr/bin/gh "$B/gh"; cp -L "$(command -v claude)" "$B/claude"
+cp /usr/bin/node "$B/node"; rm -rf "$B/npm"; cp -a /usr/lib/node_modules/npm "$B/npm"; cp /usr/bin/gh "$B/gh"; cp -L "$(command -v claude)" "$B/claude"
 rm -rf "$B/paseo-cli"; cp -a "$(dirname "$(dirname "$(readlink -f "$(command -v paseo)")")")" "$B/paseo-cli"
 docker build -q -t captains-estacion:latest "$B"
 docker rm -f est-export >/dev/null 2>&1 || true

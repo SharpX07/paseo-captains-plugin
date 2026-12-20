@@ -22,6 +22,9 @@ const NO_MERGE = [
   "Bash(git push --force-with-lease:*)",
 ];
 const NO_IN_PROCESS_SUBAGENTS = ["Task", "Agent", "Workflow"];
+// Claude Code's code-review report. A Marinero that calls it believes it has reported and ends
+// its turn without the harness's report.
+const NOT_A_REPORT = ["ReportFindings"];
 
 // A Marinero works on what its Capitán gave it. It does not launch agents or schedules, and it does
 // not steer other agents.
@@ -69,7 +72,7 @@ function marineroProfile(settings: CaptainsSettings) {
     extends: settings.roles.marinero.provider,
     label: "Marinero (Capitanes)",
     description: "Perfil del harness para Marineros. Lo mantiene el plugin Capitanes.",
-    disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NO_MERGE, "Bash(paseo:*)"],
+    disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NOT_A_REPORT, ...NO_MERGE, "Bash(paseo:*)"],
     paseoTools: { disabledTools: MARINERO_PASEO_TOOLS_OFF },
   };
 }
