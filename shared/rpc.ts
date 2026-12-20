@@ -147,7 +147,19 @@ export const overviewRpc = defineRpc({
   input: z.object({}),
   output: z.object({
     captains: z.array(
-      captainSchema.extend({ agentStatus: z.string().nullable(), marineros: z.number() }),
+      captainSchema.extend({
+        agentStatus: z.string().nullable(),
+        marineros: z.number(),
+        // The latest message in its chat, for the sidebar preview.
+        lastMessage: z
+          .object({
+            text: z.string(),
+            at: z.string(),
+            from: z.enum(["captain", "miguel", "harness"]),
+          })
+          .nullable()
+          .optional(),
+      }),
     ),
     tickets: z.array(ticketSchema),
     asks: z.array(askSchema),

@@ -1,6 +1,25 @@
+import { isHarnessMessage } from "../shared/messages";
 import type { Overview } from "../shared/rpc";
 import { startOfToday } from "./capitania";
 import type { Crew, PaseoApi } from "./crew";
+
+async function lastMessage(paseo: PaseoApi, agentId: string) {
+  const page = await paseo.agents
+    .ref(agentId)
+    .timeline.refetch({ direction: "tail", limit: 12 })
+    .catch(() => null);
+  for (const entry of (page?.entries ?? []).toReversed()) {
+    const item = entry.item;
+    if (item.type === "assistant_message" && item.text.trim()) {
+      return { text: item.text.slice(0, 280), at: entry.timestamp, from: "captain" as const };
+    }
+    if (item.type === "user_message") {
+      const from = isHarnessMessage(item.text) ? ("harness" as const) : ("miguel" as const);
+      return { text: item.text.slice(0, 280), at: entry.timestamp, from };
+    }
+  }
+  return null;
+}
 
 export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
   const state = await crew.state();
@@ -9,6 +28,7 @@ export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
   const captains = await Promise.all(
     state.captains().map(async (captain) => {
       let agentStatus: string | null = null;
+      const last = captain.agentId ? await lastMessage(paseo, captain.agentId) : null;
       if (captain.agentId) {
         const refreshed = await paseo.agents
           .ref(captain.agentId)
@@ -19,6 +39,7 @@ export async function overview(crew: Crew, paseo: PaseoApi): Promise<Overview> {
       // The rows are fresh from the database, so they take the extra fields in place.
       return Object.assign(captain, {
         agentStatus,
+        lastMessage: last,
         marineros: marineros.filter(
           (marinero) => marinero.captainId === captain.id && !marinero.archivedAt,
         ).length,
