@@ -68,7 +68,7 @@ export class Crew {
   // Patches the provider profiles once per settings value.
   async ensureProfiles(paseo: PaseoApi) {
     const settings = await this.deps.settings();
-    const key = JSON.stringify(settings.roles);
+    const key = JSON.stringify([settings.roles, settings.wake.mode]);
     if (this.profilesFor === key) return;
     await ensureProfiles(paseo, settings);
     this.profilesFor = key;
@@ -124,6 +124,7 @@ export class Crew {
       bitacora: layout.bitacora,
       bodega: layout.bodega,
       marineroModel: settings.roles.marinero.model,
+      wake: settings.wake.mode,
     });
   }
 
@@ -243,7 +244,7 @@ export class Crew {
   private async assign(paseo: PaseoApi, ticket: Ticket, captain: Captain, why: string) {
     const state = await this.state();
     state.assignTicket(ticket.id, captain.id, `Ruteado a ${captain.id} (${why}).`);
-    await paseo.agents.ref(captain.agentId!).send(ticketMessage(ticket));
+    await this.tell(paseo, captain, ticketMessage(ticket));
   }
 
   // Buzón
@@ -410,7 +411,14 @@ export class Crew {
     const captain = ask.captainId ? state.captain(ask.captainId) : null;
     if (!captain?.agentId) return;
     const question = `Pregunta: ${ask.question}`;
-    await paseo.agents.ref(captain.agentId).send(`${text}\n${question}`);
+    await this.tell(paseo, captain, `${text}\n${question}`);
+  }
+
+  // Writes to a Capitán as a tail note. A message from the plugin would interrupt a running turn
+  // by default; queueing lets the Capitán finish what it is doing first.
+  async tell(paseo: PaseoApi, captain: Captain, text: string) {
+    if (!captain.agentId) throw new CrewError(`${captain.id} no tiene agente`);
+    await paseo.agents.ref(captain.agentId).send(text, { activeTurnBehavior: "queue" });
   }
 
   // Marineros

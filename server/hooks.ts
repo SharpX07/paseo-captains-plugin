@@ -4,6 +4,7 @@ import { type Crew, CrewError, type PaseoApi } from "./crew";
 import { PROFILE_IDS, roleForProvider } from "./profiles";
 import { marineroPrompt } from "./prompts";
 import { captainTools, marineroTools } from "./tools";
+import type { Vigia } from "./vigia";
 
 const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
 
@@ -14,6 +15,7 @@ const UNATTENDED_MODE: Record<string, string> = { claude: "bypassPermissions" };
 export function registerHooks(
   server: PluginServerContext,
   crew: Crew,
+  vigia: Vigia,
   remember: (paseo: PaseoApi) => void,
 ) {
   const removers = [
@@ -94,7 +96,7 @@ export function registerHooks(
               bodegaDir: marinero.bodegaDir,
             }),
           ],
-          tools: [...request.tools, ...marineroTools(crew)],
+          tools: [...request.tools, ...marineroTools(crew, vigia)],
         };
       }
 
@@ -121,9 +123,31 @@ export function registerHooks(
       }
     }),
 
-    server.addHook("agent.turn.after", async ({ agent }, { paseo }) => {
+    // A turn that ends without a report frees the Marinero's slot; the Vigía hears about it and
+    // about failures, then decides whether the Capitán wakes now.
+    server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
       remember(paseo);
       await crew.recordTurn(paseo, agent.id);
+      const state = await crew.state();
+      const marinero = state.marinero(agent.id);
+      if (!marinero) return;
+      const unreported = marinero.status === "trabajando";
+      if (unreported) state.updateMarinero(agent.id, { status: "sin_reporte" });
+      if (outcome.kind === "failed") {
+        await vigia.observe(marinero, "fallo", outcome.error.message);
+      } else if (outcome.kind === "completed" && unreported) {
+        await vigia.observe(marinero, "sin_reporte", "revisa con inspect_marinero qué hizo");
+      }
+      await vigia.flush(paseo, marinero.captainId);
+    }),
+
+    server.addHook("agent.permission.before", async ({ agent, request }, { paseo }) => {
+      remember(paseo);
+      const marinero = (await crew.state()).marinero(agent.id);
+      if (!marinero) return;
+      const what = request.title ?? request.description ?? request.name;
+      await vigia.observe(marinero, "permiso", `${what} (respóndelo o cancélalo)`);
+      await vigia.flush(paseo, marinero.captainId);
     }),
   ];
   return () => {

@@ -81,6 +81,21 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE asks ADD COLUMN proposal_json TEXT;
   `,
+  `
+  CREATE TABLE vigia_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    captain_id TEXT NOT NULL REFERENCES captains(id),
+    agent_id TEXT NOT NULL,
+    ticket_id TEXT,
+    kind TEXT NOT NULL,
+    urgent INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    delivered_at TEXT
+  );
+  CREATE INDEX vigia_pending ON vigia_events(captain_id) WHERE delivered_at IS NULL;
+  ALTER TABLE captains ADD COLUMN woken_at TEXT;
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -91,6 +106,8 @@ export interface Captain {
   repo: string;
   agentId: string | null;
   createdAt: string;
+  // Last time the Vigía or its heartbeat wrote to this Capitán.
+  wokenAt: string | null;
 }
 
 export const TICKET_STATUSES = [
@@ -158,7 +175,34 @@ export interface Ask {
   proposal: unknown;
 }
 
-export type MarineroStatus = "trabajando" | "hecho" | "bloqueado" | "cambio_contrato";
+// sin_reporte: the Marinero ended a turn without calling report. It holds no runtime slot.
+export type MarineroStatus =
+  | "trabajando"
+  | "hecho"
+  | "bloqueado"
+  | "cambio_contrato"
+  | "sin_reporte";
+
+export const VIGIA_KINDS = [
+  "hecho",
+  "sin_reporte",
+  "fallo",
+  "bloqueado",
+  "cambio_contrato",
+  "permiso",
+] as const;
+export type VigiaKind = (typeof VIGIA_KINDS)[number];
+
+export interface VigiaEvent {
+  id: number;
+  captainId: string;
+  agentId: string;
+  ticketId: string | null;
+  kind: VigiaKind;
+  urgent: boolean;
+  text: string;
+  createdAt: string;
+}
 
 export interface Marinero {
   agentId: string;
@@ -172,6 +216,7 @@ export interface Marinero {
   evidence: string[];
   createdAt: string;
   updatedAt: string;
+  archivedAt: string | null;
 }
 
 export interface UsageTotals {
@@ -203,6 +248,20 @@ function toCaptain(row: Row): Captain {
     domain: str(row.domain),
     repo: str(row.repo),
     agentId: strOrNull(row.agent_id),
+    createdAt: str(row.created_at),
+    wokenAt: strOrNull(row.woken_at),
+  };
+}
+
+function toVigiaEvent(row: Row): VigiaEvent {
+  return {
+    id: Number(row.id),
+    captainId: str(row.captain_id),
+    agentId: str(row.agent_id),
+    ticketId: strOrNull(row.ticket_id),
+    kind: str(row.kind) as VigiaKind,
+    urgent: Number(row.urgent) === 1,
+    text: str(row.text),
     createdAt: str(row.created_at),
   };
 }
@@ -256,6 +315,7 @@ function toMarinero(row: Row): Marinero {
     evidence: JSON.parse(str(row.evidence_json)) as string[],
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
+    archivedAt: strOrNull(row.archived_at),
   };
 }
 
@@ -552,6 +612,75 @@ export class State {
         now(),
         agentId,
       );
+  }
+
+  // Vigía
+
+  insertVigiaEvent(input: {
+    captainId: string;
+    agentId: string;
+    ticketId: string | null;
+    kind: VigiaKind;
+    urgent: boolean;
+    text: string;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO vigia_events (captain_id, agent_id, ticket_id, kind, urgent, text, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.captainId,
+        input.agentId,
+        input.ticketId,
+        input.kind,
+        input.urgent ? 1 : 0,
+        input.text,
+        now(),
+      );
+  }
+
+  pendingVigiaEvents(captainId: string): VigiaEvent[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM vigia_events WHERE captain_id = ? AND delivered_at IS NULL ORDER BY id",
+      )
+      .all(captainId) as Row[];
+    return rows.map(toVigiaEvent);
+  }
+
+  captainsWithPendingVigia(): string[] {
+    const rows = this.db
+      .prepare("SELECT DISTINCT captain_id FROM vigia_events WHERE delivered_at IS NULL")
+      .all() as Row[];
+    return rows.map((row) => str(row.captain_id));
+  }
+
+  markVigiaDelivered(ids: number[]): void {
+    const at = now();
+    const statement = this.db.prepare("UPDATE vigia_events SET delivered_at = ? WHERE id = ?");
+    for (const id of ids) statement.run(at, id);
+  }
+
+  markCaptainWoken(captainId: string): void {
+    this.db.prepare("UPDATE captains SET woken_at = ? WHERE id = ?").run(now(), captainId);
+  }
+
+  // Marineros of a Capitán that still hold a runtime.
+  busyMarinerosOf(captainId: string): Marinero[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM marineros WHERE captain_id = ? AND archived_at IS NULL AND status = 'trabajando'",
+      )
+      .all(captainId) as Row[];
+    return rows.map(toMarinero);
+  }
+
+  lastTurnAt(agentId: string): string | null {
+    const row = this.db
+      .prepare("SELECT MAX(at) AS at FROM usage WHERE agent_id = ?")
+      .get(agentId) as { at: string | null } | undefined;
+    return row?.at ?? null;
   }
 
   // Usage

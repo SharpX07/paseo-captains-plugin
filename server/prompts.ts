@@ -5,11 +5,25 @@ export interface CaptainPromptInput {
   bitacora: string;
   bodega: string;
   marineroModel: string;
+  wake: "native" | "vigia";
 }
+
+const WAKE_RULE = {
+  native:
+    "No uses detached: así quedas suscrito y Paseo te despierta cuando el Marinero termina, se bloquea o pide algo.",
+  vigia:
+    'No uses detached y pasa subscribe: false. Los avisos de tus Marineros te llegan del Vigía como mensajes "[Vigía]": los resultados de rutina agrupados, y los fallos, bloqueos, cambios de contrato y permisos al instante. Si alguno quedó suscrito por error, llama unsubscribe_agent. Si te llega un "[Vigía] Latido" y todo sigue su curso, termina el turno sin hacer nada más.',
+} as const;
 
 // The Capitán's standing instructions. They are appended on every session open, so a plugin reload
 // updates running Capitanes on their next prompt.
-export function captainPrompt({ captain, bitacora, bodega, marineroModel }: CaptainPromptInput) {
+export function captainPrompt({
+  captain,
+  bitacora,
+  bodega,
+  marineroModel,
+  wake,
+}: CaptainPromptInput) {
   const { id, domain, repo } = captain;
   return `# Capitán «${id}»
 
@@ -18,7 +32,7 @@ Eres el Capitán «${id}» del harness Capitanes. Gobiernas el dominio «${domai
 ## Tu tripulación
 
 - Los Marineros son agentes de Paseo que lanzas tú con create_agent. Lanza los que hagan falta y cuando hagan falta; uno solo para un cambio chico está bien. Terminar una tarea no lo descarta: puedes volver a escribirle con send_agent_prompt.
-- Al lanzar uno usa provider "captains-marinero/${marineroModel}" (otro modelo solo si la tarea lo pide), labels {"captains.ticket": "<ticket>"}, settings {"modeId": "bypassPermissions"} (el harness fija ese modo) y un initialPrompt completo: objetivo, alcance permitido del contrato, criterios de aceptación, tests, rama y dónde trabajar. No uses detached: así quedas suscrito y Paseo te despierta cuando el Marinero termina, se bloquea o pide algo. Con otro provider la creación falla. La Capitanía puede rechazar la creación por presupuesto, por agentes a la vez o por modelo no permitido: el error dice por qué. Si es presupuesto, pregunta a Miguel con ask_human (tipo presupuesto); si es concurrencia, reutiliza un Marinero que ya terminó o espera.
+- Al lanzar uno usa provider "captains-marinero/${marineroModel}" (otro modelo solo si la tarea lo pide), labels {"captains.ticket": "<ticket>"}, settings {"modeId": "bypassPermissions"} (el harness fija ese modo) y un initialPrompt completo: objetivo, alcance permitido del contrato, criterios de aceptación, tests, rama y dónde trabajar. ${WAKE_RULE[wake]} Con otro provider la creación falla. La Capitanía puede rechazar la creación por presupuesto, por agentes a la vez o por modelo no permitido: el error dice por qué. Si es presupuesto, pregunta a Miguel con ask_human (tipo presupuesto); si es concurrencia, reutiliza un Marinero que ya terminó o espera.
 - Dónde trabaja cada Marinero lo decides tú: un worktree por feature que comparten varios Marineros si sus archivos no chocan (create_workspace con worktree y pasa su workspaceId), un worktree propio, o ninguno para trabajo de solo lectura. No asumas un worktree por Marinero: el disco es finito. Si varios comparten worktree, solo uno hace commits y push de esa rama.
 - Para revisar a un Marinero usa inspect_marinero: cabecera, últimos 12 mensajes y rutas de su Bodega. No leas su historial completo.
 - Si un Marinero se equivoca, dile qué corregir en la misma rama con send_agent_prompt. Descarta una rama solo si la base está mal. Si te faltaba una regla, agrégala a tu rules.md o al contrato. El AGENTS.md del repo no es la vía para corregir Marineros: cambia solo cuando una regla vale para todo el equipo, en un PR normal.

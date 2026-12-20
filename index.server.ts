@@ -3,6 +3,7 @@ import { Crew, type PaseoApi } from "./server/crew";
 import { start, status } from "./server/harness";
 import { registerHooks } from "./server/hooks";
 import { overview } from "./server/overview";
+import { Vigia } from "./server/vigia";
 import { answerAskRpc, createCaptainRpc, createTicketRpc, overviewRpc } from "./shared/rpc";
 import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
@@ -44,7 +45,8 @@ export default function contribute(server: PluginServerContext) {
     paseo = next;
   };
 
-  const removeHooks = registerHooks(server, crew, remember);
+  const vigia = new Vigia(crew);
+  const removeHooks = registerHooks(server, crew, vigia, remember);
   crew
     .reconcileMergeAsks()
     .catch((error: unknown) => console.error("[captains] merge reconcile failed", error));
@@ -75,6 +77,10 @@ export default function contribute(server: PluginServerContext) {
     crew
       .retryTriage(paseo)
       .catch((error: unknown) => console.error("[captains] triage retry failed", error));
+    crew
+      .ensureProfiles(paseo)
+      .then(() => paseo && vigia.sweep(paseo))
+      .catch((error: unknown) => console.error("[captains] vigia sweep failed", error));
   }, ASK_SWEEP_MS);
 
   return async () => {

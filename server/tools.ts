@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ContractBody } from "./contracts";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
 import { ASK_KINDS, TICKET_STATUSES } from "./state";
+import type { Vigia } from "./vigia";
 
 const MESSAGES_IN_INSPECTION = 12;
 
@@ -256,7 +257,7 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
   ];
 }
 
-export function marineroTools(crew: Crew): AgentToolDefinition[] {
+export function marineroTools(crew: Crew, vigia: Vigia): AgentToolDefinition[] {
   return [
     defineAgentTool({
       name: "report",
@@ -289,6 +290,12 @@ export function marineroTools(crew: Crew): AgentToolDefinition[] {
             branch: input.branch ?? null,
             evidence: input.evidence,
           });
+          const details = [
+            input.summary,
+            input.branch ? `rama ${input.branch}` : null,
+            input.evidence.length > 0 ? `evidencia: ${input.evidence.join(", ")}` : null,
+          ].filter(Boolean);
+          await vigia.observe(marinero, status, details.join("; "));
           return { text: "Reporte guardado. Termina el turno: tu Capitán recibe el aviso." };
         } catch (error) {
           return failure(error);

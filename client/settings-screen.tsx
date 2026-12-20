@@ -57,6 +57,20 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     setBudget({ [key]: value });
   };
 
+  const setWake = (patch: Partial<CaptainsSettings["wake"]>) =>
+    setDraft({ ...draft, wake: { ...draft.wake, ...patch } });
+  const setWakeNumber =
+    (key: "batchSize" | "windowMinutes" | "heartbeatMinutes", integer: boolean) =>
+    (text: string) => {
+      const value = Number(text.trim());
+      if (!Number.isFinite(value) || value <= 0 || (integer && !Number.isInteger(value))) {
+        setInvalid(`${key}: escribe un número mayor que 0`);
+        return;
+      }
+      setInvalid(null);
+      setWake({ [key]: value });
+    };
+
   return (
     <View style={{ gap: 24 }}>
       <SettingsSection title="Presupuesto">
@@ -119,6 +133,41 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
               })
             }
           />
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Despertar del Capitán">
+        <SettingsCard>
+          <SettingsSelect
+            label="Modo"
+            hint="Vigía: agrupa los resultados de rutina y despierta al instante ante fallos, bloqueos, cambios de contrato y permisos"
+            value={draft.wake.mode}
+            options={[
+              { label: "Aviso nativo de Paseo", value: "native" },
+              { label: "Vigía", value: "vigia" },
+            ]}
+            onValueChange={(mode) => setWake({ mode })}
+          />
+          {draft.wake.mode === "vigia" ? (
+            <>
+              <SettingsInput
+                label="Avisos por lote"
+                initialValue={String(draft.wake.batchSize)}
+                onChangeText={setWakeNumber("batchSize", true)}
+              />
+              <SettingsInput
+                label="Ventana del lote (minutos)"
+                initialValue={String(draft.wake.windowMinutes)}
+                onChangeText={setWakeNumber("windowMinutes", false)}
+              />
+              <SettingsInput
+                label="Latido (minutos)"
+                hint="Despierta a un Capitán inactivo con tickets en curso"
+                initialValue={String(draft.wake.heartbeatMinutes)}
+                onChangeText={setWakeNumber("heartbeatMinutes", false)}
+              />
+            </>
+          ) : null}
         </SettingsCard>
       </SettingsSection>
 

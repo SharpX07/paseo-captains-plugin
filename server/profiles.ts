@@ -58,6 +58,10 @@ export async function ensureProfiles(paseo: PaseoApi, settings: CaptainsSettings
         label: "Capitán (Capitanes)",
         description: "Perfil del harness para Capitanes. Lo mantiene el plugin Capitanes.",
         disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NO_MERGE],
+        // Under the Vigía a native subscription would wake the Capitán twice for every event.
+        paseoTools: {
+          disabledTools: settings.wake.mode === "vigia" ? ["subscribe_agent"] : [],
+        },
       },
       [PROFILE_IDS.marinero]: {
         extends: settings.roles.marinero.provider,

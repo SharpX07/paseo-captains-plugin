@@ -26,6 +26,16 @@ const budgetSchema = z.object({
   allowedModels: z.array(z.string().min(1)).default([]),
 });
 
+// How a Capitán hears from its Marineros. native: Paseo's subscription wakes it on every event.
+// vigia: the plugin batches routine results and wakes it at once on failures, blocks and
+// change requests, plus a heartbeat while it has tickets in flight.
+const wakeSchema = z.object({
+  mode: z.enum(["native", "vigia"]).default("native"),
+  batchSize: z.number().int().positive().default(3),
+  windowMinutes: z.number().positive().default(10),
+  heartbeatMinutes: z.number().positive().default(30),
+});
+
 export const captainsSettings = defineSettings({
   id: "captains",
   scope: "host",
@@ -34,6 +44,7 @@ export const captainsSettings = defineSettings({
     root: z.string().min(1).default("/var/harness"),
     payment: z.enum(["subscription", "api"]).default("subscription"),
     budget: budgetSchema.default(budgetSchema.parse({})),
+    wake: wakeSchema.default(wakeSchema.parse({})),
     roles: z
       .object({
         practico: roleSchema,
