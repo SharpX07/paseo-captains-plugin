@@ -451,10 +451,18 @@ export function marineroTools(crew: Crew, vigia: Vigia): AgentToolDefinition[] {
           .describe("El ticket de este trabajo, si tu Capitán te pasó a otro ticket"),
         summary: z.string().min(1).describe("Qué hiciste o qué necesitas, en español, breve"),
         branch: z.string().optional().describe("Rama donde está el trabajo, si la hay"),
-        evidence: z.array(z.string().min(1)).default([]).describe("Rutas absolutas de evidencia"),
+        // Haiku sometimes sends one path as a plain string.
+        evidence: z
+          .union([z.string().min(1), z.array(z.string().min(1))])
+          .default([])
+          .describe("Rutas absolutas de evidencia"),
       }),
-      async execute(input, { agent }) {
+      async execute(raw, { agent }) {
         try {
+          const input = {
+            ...raw,
+            evidence: typeof raw.evidence === "string" ? [raw.evidence] : raw.evidence,
+          };
           const marinero = (await crew.state()).marinero(agent.id);
           if (!marinero) throw new CrewError("Esta herramienta es solo para Marineros");
           if (input.status === "done" && input.evidence.length === 0) {
