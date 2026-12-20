@@ -246,6 +246,22 @@ export class Crew {
     return state.captain(captain.id)!;
   }
 
+  // Capitanes in a turn on this daemon, for the Capitanía's agent limit.
+  async runningCaptains(paseo: PaseoApi) {
+    const state = await this.state();
+    const statuses = await Promise.all(
+      state.captains().map(async (captain) => {
+        if (!captain.agentId) return null;
+        const refreshed = await paseo.agents
+          .ref(captain.agentId)
+          .refresh()
+          .catch(() => null);
+        return refreshed?.agent.status ?? null;
+      }),
+    );
+    return statuses.filter((status) => status === "running" || status === "initializing").length;
+  }
+
   async setCaptainAvatar(id: string, avatar: { shape: string; color: string }) {
     const state = await this.state();
     if (!state.captain(id)) throw new CrewError(`No existe el Capitán ${id}`);

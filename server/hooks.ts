@@ -5,6 +5,7 @@ import { PROFILE_IDS, roleForProvider, unattendedMode } from "./profiles";
 import { marineroPrompt } from "./prompts";
 import { captainTools, marineroTools } from "./tools";
 import type { Vigia } from "./vigia";
+import type { Captain, State } from "./state";
 
 const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
 
@@ -14,6 +15,20 @@ export function registerHooks(
   vigia: Vigia,
   remember: (paseo: PaseoApi) => void,
 ) {
+  // The Capitanía refuses a new Marinero in code: concurrency, budget, memory, disk.
+  async function admit(paseo: PaseoApi, state: State, captain: Captain) {
+    const settings = await crew.settings();
+    const admission = admitMarinero(
+      state,
+      settings,
+      captain.id,
+      hostResources(settings.root, await crew.runningCaptains(paseo)),
+    );
+    if (admission.ok) return;
+    if (admission.budget) crew.notifyBudget(captain, admission.reason ?? "");
+    throw new CrewError(`Capitanía: ${admission.reason}`);
+  }
+
   const removers = [
     server.addHook("agent.create.before", async ({ request }, { paseo }) => {
       remember(paseo);
@@ -66,19 +81,7 @@ export function registerHooks(
             "Un Marinero lo lanza un Capitán con create_agent, como subagente suyo (sin detached).",
           );
         }
-        if (!known && request.reason === "create") {
-          const settings = await crew.settings();
-          const admission = admitMarinero(
-            state,
-            settings,
-            captain.id,
-            hostResources(settings.root),
-          );
-          if (!admission.ok) {
-            if (admission.budget) crew.notifyBudget(captain, admission.reason ?? "");
-            throw new CrewError(`Capitanía: ${admission.reason}`);
-          }
-        }
+        if (!known && request.reason === "create") await admit(paseo, state, captain);
         const marinero =
           known ??
           (await crew.enlistMarinero({

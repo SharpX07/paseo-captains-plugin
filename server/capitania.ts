@@ -43,11 +43,13 @@ export function admitModel(settings: CaptainsSettings, model: string | undefined
 export interface Resources {
   freeMemoryMb: number;
   freeDiskGb: number;
+  // Capitanes in a turn right now. An idle Capitán waits for its next wake and does not count.
+  runningCaptains: number;
 }
 
 // MemAvailable counts reclaimable cache; os.freemem may not, and would refuse on a busy but healthy
 // host.
-export function hostResources(root: string): Resources {
+export function hostResources(root: string, runningCaptains: number): Resources {
   let available = freemem();
   try {
     const match = /^MemAvailable:\s+(\d+) kB$/m.exec(readFileSync("/proc/meminfo", "utf8"));
@@ -59,6 +61,7 @@ export function hostResources(root: string): Resources {
   return {
     freeMemoryMb: Math.round(available / 1024 / 1024),
     freeDiskGb: Math.round(((disk.bavail * disk.bsize) / 1024 ** 3) * 10) / 10,
+    runningCaptains,
   };
 }
 
@@ -77,12 +80,13 @@ function admitLocal(state: State, settings: CaptainsSettings, resources: Resourc
     };
   }
   const busy = state.busyMarineros();
-  // Capitanes count against the limit too: each one holds a runtime.
-  const captains = state.captains().length;
+  // Capitanes in a turn count too; one that is idle only waits for its next wake. Counting every
+  // Capitán made a host with more Capitanes than the limit refuse every Marinero.
+  const captains = resources.runningCaptains;
   if (busy + captains >= maxConcurrentAgents) {
     return {
       ok: false,
-      reason: `Hay ${busy} Marineros trabajando aquí y ${captains} Capitanes; el límite es ${maxConcurrentAgents} agentes a la vez. Espera a que alguno termine, reutiliza uno que ya terminó o lanza el Marinero en una estación.`,
+      reason: `Hay ${busy} Marineros trabajando aquí y ${captains} Capitanes en un turno; el límite es ${maxConcurrentAgents} agentes a la vez. Espera a que alguno termine, reutiliza uno que ya terminó o lanza el Marinero en una estación.`,
     };
   }
   return { ok: true };

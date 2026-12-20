@@ -19,7 +19,9 @@ decide desde el Buzón y es el único que ordena un merge.
 - **Marineros.** Agentes de Paseo con el perfil `captains-marinero`: no lanzan agentes, no mergean
   y reportan con `report`, siempre con evidencia en la Bodega.
 - **Capitanía.** Rechaza en código la creación de un Marinero por concurrencia, presupuesto
-  (tokens, US$ o ejecuciones), modelo no permitido o falta de memoria o disco.
+  (tokens, US$ o ejecuciones), modelo no permitido o falta de memoria o disco. La concurrencia
+  cuenta los Marineros trabajando en esta máquina y los Capitanes que están en un turno; un
+  Capitán inactivo no cuenta.
 - **Estaciones.** Un host conectado a este daemon (`paseo host`) con la metadata
   `captains.station=true` recibe Marineros: el Capitán los lanza con `marinero_estacion` y les
   escribe con `marinero_estacion_enviar`. La estación no necesita el plugin. El plugin de aquí pone
