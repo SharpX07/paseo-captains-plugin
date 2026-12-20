@@ -113,8 +113,19 @@ export function prDiff(url: string): Promise<string> {
   return gh(["pr", "diff", url]);
 }
 
+// Without deleting the head branch: deleting it through the API closes any PR stacked on it.
 export async function mergePr(url: string): Promise<void> {
-  await gh(["pr", "merge", url, "--squash", "--delete-branch"]);
+  await gh(["pr", "merge", url, "--squash"]);
+}
+
+export async function retargetPr(url: string, base: string): Promise<void> {
+  await gh(["pr", "edit", url, "--base", base]);
+}
+
+export async function deleteBranch(prUrl: string, branch: string): Promise<void> {
+  const match = /github\.com\/([^/]+)\/([^/]+)\/pull\//.exec(prUrl);
+  if (!match) throw new Error(`No reconozco el PR ${prUrl}`);
+  await gh(["api", "-X", "DELETE", `repos/${match[1]}/${match[2]}/git/refs/heads/${branch}`]);
 }
 
 // Brings a PR that is behind its base up to date with a merge commit, as the Update branch

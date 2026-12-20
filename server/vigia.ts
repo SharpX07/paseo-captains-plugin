@@ -129,7 +129,9 @@ export class Vigia {
     const { wake } = await this.crew.settings();
     const tickets = state
       .tickets()
-      .filter((ticket) => ticket.captainId === captain.id && IN_FLIGHT.has(ticket.status));
+      .filter((ticket) => ticket.captainId === captain.id && IN_FLIGHT.has(ticket.status))
+      // A ticket waiting on Miguel has nothing for its Capitán to check.
+      .filter((ticket) => !state.asks("pendiente").some((ask) => ask.ticketId === ticket.id));
     if (tickets.length === 0) return;
     const last = [captain.wokenAt, state.lastTurnAt(captain.agentId), captain.createdAt]
       .filter((value): value is string => value !== null)

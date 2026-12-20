@@ -1,5 +1,5 @@
 import type { Crew, PaseoApi } from "./crew";
-import { mergePr, prFacts, updateBranch } from "./github";
+import { deleteBranch, mergePr, prFacts, retargetPr, updateBranch } from "./github";
 import type { Ticket } from "./state";
 
 // A ticket mergeando this long without finishing stops and goes back to its Capitán.
@@ -69,7 +69,7 @@ export class Merger {
   }
 
   private async step(ticket: Ticket): Promise<Step> {
-    for (const pr of ticket.prs) {
+    for (const [index, pr] of ticket.prs.entries()) {
       const facts = await prFacts(pr.url);
       if (facts.state === "MERGED") continue;
       if (facts.state !== "OPEN")
@@ -79,8 +79,8 @@ export class Merger {
         case "HAS_HOOKS":
         case "UNSTABLE":
           await mergePr(pr.url);
-          // The next PR of a stack gets retargeted by GitHub; read it on the next pass.
-          return ticket.prs.at(-1)?.url === pr.url ? { kind: "hecho" } : { kind: "esperar" };
+          await this.restack(ticket, index, facts.head, facts.base);
+          return index === ticket.prs.length - 1 ? { kind: "hecho" } : { kind: "esperar" };
         case "BEHIND":
           await updateBranch(pr.url);
           return { kind: "esperar" };
@@ -107,6 +107,19 @@ export class Merger {
       }
     }
     return { kind: "hecho" };
+  }
+
+  // The next PR of the stack moves onto the merged PR's base before its branch goes away;
+  // deleting a branch first would close every PR based on it.
+  private async restack(ticket: Ticket, index: number, head: string, base: string) {
+    const next = ticket.prs[index + 1];
+    if (next) {
+      const facts = await prFacts(next.url);
+      if (facts.state === "OPEN" && facts.base === head) await retargetPr(next.url, base);
+    }
+    await deleteBranch(ticket.prs[index].url, head).catch((error: unknown) =>
+      console.error(`[captains] could not delete ${head}`, error),
+    );
   }
 
   private async stop(paseo: PaseoApi, ticket: Ticket, pr: string, reason: string) {

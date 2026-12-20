@@ -75,6 +75,10 @@ export async function pruneBodega(crew: Crew, days: number) {
   const layout = await crew.layout();
   if (!existsSync(layout.bodega)) return;
   for (const entry of await readdir(layout.bodega)) {
+    if (entry === "sin-ticket") {
+      await pruneLoose(path.join(layout.bodega, entry), days);
+      continue;
+    }
     const ticket = state.ticket(entry);
     if (!ticket || (ticket.status !== "hecho" && ticket.status !== "descartado")) continue;
     if (Date.now() - Date.parse(ticket.updatedAt) < days * DAY_MS) continue;
@@ -82,5 +86,16 @@ export async function pruneBodega(crew: Crew, days: number) {
     if (!(await stat(dir)).isDirectory()) continue;
     await rm(dir, { recursive: true, force: true });
     console.log(`[captains] pruned Bodega of ${entry}`);
+  }
+}
+
+// Work done outside any ticket has no close date; its folders go once untouched for `days`.
+async function pruneLoose(dir: string, days: number) {
+  for (const entry of await readdir(dir)) {
+    const child = path.join(dir, entry);
+    const info = await stat(child);
+    if (!info.isDirectory() || Date.now() - info.mtimeMs < days * DAY_MS) continue;
+    await rm(child, { recursive: true, force: true });
+    console.log(`[captains] pruned Bodega of sin-ticket/${entry}`);
   }
 }
