@@ -199,6 +199,8 @@ interface Gathered {
 export function precheck(
   gathered: Gathered,
   maxPrLines: number,
+  // Whether Miguel answered a dependencia_externa ask for this ticket.
+  dependencyAsked: boolean,
 ): { kind: "esperar" } | { kind: "rechazar"; findings: Finding[] } | { kind: "seguir" } {
   const findings: Finding[] = [];
   const { prs, contract } = gathered;
@@ -236,6 +238,15 @@ export function precheck(
         detalle: `Los PRs no están apilados en el orden dado: la base del PR #${prs[index].number} es ${prs[index].base}, no ${prs[index - 1].head}`,
       });
     }
+  }
+  const manifests = gathered.files.filter((file) => matchesAny(file, MANIFESTS));
+  if (manifests.length > 0 && !dependencyAsked) {
+    findings.push({
+      severidad: "bloqueante",
+      archivo: manifests.join(", "),
+      detalle:
+        "Cambia un manifiesto de dependencias sin un ask_human de tipo dependencia_externa respondido para este ticket",
+    });
   }
   if (!contract) {
     findings.push({
@@ -491,7 +502,10 @@ export class Inspector {
     const dependencias = gathered.files.some((file) => matchesAny(file, MANIFESTS));
     const harness = { auditoria, dependencias };
 
-    const pre = precheck(gathered, settings.verification.maxPrLines);
+    const dependencyAsked = state
+      .asks("respondida")
+      .some((ask) => ask.ticketId === ticket.id && ask.kind === "dependencia_externa");
+    const pre = precheck(gathered, settings.verification.maxPrLines, dependencyAsked);
     if (pre.kind === "esperar") {
       const waited = Date.now() - Date.parse(inspection.createdAt);
       if (waited < settings.verification.ciTimeoutMinutes * 60_000) {

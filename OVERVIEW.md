@@ -2,23 +2,45 @@
 
 Harness agéntico sobre Paseo: Capitanes de larga vida por dominio planifican y lanzan Marineros,
 un Práctico enruta los tickets y un Inspector con contexto limpio verifica cada entrega. Miguel
-decide desde el Buzón y es el único que mergea.
+decide desde el Buzón y es el único que ordena un merge.
 
-## Estado actual
+## Cómo funciona
 
-Fase 0 (cimientos). Al arrancar, el plugin prepara bajo la raíz configurada (por defecto
-`/var/harness`):
+- **Tickets.** Entran por la pantalla Capitanes, con un Capitán elegido o sin él. Sin Capitán, el
+  Práctico decide: primero por reglas (etiqueta, dominio en el texto) y, si no alcanzan, con un
+  agente corto. Si un dominio tiene varios Capitanes, el ticket va al menos cargado.
+- **Capitán.** Un agente de Paseo por dominio con el perfil `captains-capitan`. Escribe su plan en
+  la Bitácora, congela un contrato por ticket y lanza Marineros con `create_agent`.
+- **Marineros.** Agentes de Paseo con el perfil `captains-marinero`: no lanzan agentes, no mergean
+  y reportan con `report`, siempre con evidencia en la Bodega.
+- **Capitanía.** Rechaza en código la creación de un Marinero por concurrencia, presupuesto
+  (tokens, US$ o ejecuciones), modelo no permitido o falta de memoria o disco.
+- **Despertar.** Por defecto, el aviso nativo de Paseo. Con el modo Vigía, los resultados de rutina
+  llegan agrupados y los fallos, bloqueos, cambios de contrato y permisos, al instante. Un latido
+  despierta a un Capitán inactivo con tickets en curso.
+- **Contratos.** La v1 se congela libre; cada versión nueva pasa por el Buzón con el diff exacto.
+- **Verificación.** `pr_abierto` manda los PRs a reglas fijas (CI, tamaño, orden de la pila,
+  alcance del contrato, manifiestos de dependencias) y luego al Inspector, con el perfil
+  `captains-inspector`, de solo lectura. Si aprueba, publica la guía del PR en cada PR y abre la
+  orden de merge.
+- **Merge.** Solo cuando Miguel responde «Mergear». El harness mergea PR por PR, actualiza las
+  ramas que quedaron atrás y se detiene ante conflictos o CI en rojo. Si los PRs cambiaron desde la
+  aprobación, lanza otra ronda del Inspector.
+- **Spikes.** Terminan en un RFC en la Bitácora. La opción elegida en el Buzón se convierte en
+  tickets.
+- **Entre Capitanes.** Solo por `dependency_request`, que abre un ticket en el otro dominio.
+- **Cierre.** Un ticket hecho archiva sus Marineros y libera sus worktrees. La Bodega borra los
+  tickets cerrados pasados los días de retención.
 
-| Carpeta                | Qué es                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| `kb/`                  | Bitácora: repo git propio con `harness.md`, `domains/`, `captains/`, `contracts/` y `adr/` |
-| `artifacts/`           | Bodega: logs, diffs y evidencia de cada run                                                |
-| `state/harness.sqlite` | Estado: Capitanes, tickets, Asks y consumo, con migraciones versionadas                    |
+## Datos en disco
 
-La pantalla Capitanes muestra el estado de las tres. La configuración (Settings → Plugins →
-Capitanes) fija la forma de pago, el modo y los límites de presupuesto, el proveedor y el modelo
-de cada rol, y la raíz.
+Bajo la raíz configurada (por defecto `/var/harness`):
 
-## Datos
+| Carpeta                | Qué es                                                                  |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `kb/`                  | Bitácora: repo git con planes, reglas, digests, contratos, RFCs y ADRs  |
+| `artifacts/`           | Bodega: evidencia de los Marineros y reportes del Inspector, por ticket |
+| `state/harness.sqlite` | Estado: Capitanes, tickets, Asks, Marineros, rondas y consumo           |
 
-Todo queda en la máquina del daemon. El plugin no llama a servicios externos todavía.
+El plugin mantiene tres perfiles de proveedor en la configuración del daemon. Usa `gh`, con la
+sesión de la máquina, para leer PRs, comentar la guía y mergear.
