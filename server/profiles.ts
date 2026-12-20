@@ -10,6 +10,7 @@ type PaseoApi = PluginHandlerContext["paseo"];
 export const PROFILE_IDS = {
   capitan: "captains-capitan",
   marinero: "captains-marinero",
+  inspector: "captains-inspector",
 } as const;
 
 export type ProfileRole = keyof typeof PROFILE_IDS;
@@ -40,9 +41,14 @@ const MARINERO_PASEO_TOOLS_OFF = [
   "create_heartbeat",
 ];
 
+// The Inspector reads and judges. It runs unattended, so it cannot ask before reading the Bodega
+// outside its working directory; instead it loses every tool that writes or runs code.
+const READ_ONLY = ["Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"];
+
 export function roleForProvider(provider: string): ProfileRole | null {
   if (provider === PROFILE_IDS.capitan) return "capitan";
   if (provider === PROFILE_IDS.marinero) return "marinero";
+  if (provider === PROFILE_IDS.inspector) return "inspector";
   return null;
 }
 
@@ -68,6 +74,13 @@ export async function ensureProfiles(paseo: PaseoApi, settings: CaptainsSettings
         label: "Marinero (Capitanes)",
         description: "Perfil del harness para Marineros. Lo mantiene el plugin Capitanes.",
         disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NO_MERGE, "Bash(paseo:*)"],
+        paseoTools: { disabledTools: MARINERO_PASEO_TOOLS_OFF },
+      },
+      [PROFILE_IDS.inspector]: {
+        extends: settings.roles.inspector.provider,
+        label: "Inspector (Capitanes)",
+        description: "Perfil del harness para el Inspector. Lo mantiene el plugin Capitanes.",
+        disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...READ_ONLY],
         paseoTools: { disabledTools: MARINERO_PASEO_TOOLS_OFF },
       },
     },

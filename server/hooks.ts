@@ -133,7 +133,7 @@ export function registerHooks(
     // about failures, then decides whether the Capitán wakes now.
     server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
       remember(paseo);
-      await crew.recordTurn(paseo, agent.id);
+      await crew.recordTurn(paseo, agent.id, agent.metadata);
       const state = await crew.state();
       const marinero = state.marinero(agent.id);
       if (!marinero) return;

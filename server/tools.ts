@@ -352,6 +352,10 @@ export function marineroTools(crew: Crew, vigia: Vigia): AgentToolDefinition[] {
         "Reporta tu estado al final de cada turno. La evidencia son rutas que existen, normalmente dentro de tu carpeta de la Bodega.",
       input: z.object({
         status: z.enum(["done", "blocked", "change_request"]),
+        ticket: z
+          .string()
+          .optional()
+          .describe("El ticket de este trabajo, si tu Capitán te pasó a otro ticket"),
         summary: z.string().min(1).describe("Qué hiciste o qué necesitas, en español, breve"),
         branch: z.string().optional().describe("Rama donde está el trabajo, si la hay"),
         evidence: z.array(z.string().min(1)).default([]).describe("Rutas absolutas de evidencia"),
@@ -369,8 +373,15 @@ export function marineroTools(crew: Crew, vigia: Vigia): AgentToolDefinition[] {
               : input.status === "blocked"
                 ? "bloqueado"
                 : "cambio_contrato";
+          if (input.ticket && input.ticket !== marinero.ticketId) {
+            const ticket = (await crew.state()).ticket(input.ticket);
+            if (!ticket || ticket.captainId !== marinero.captainId) {
+              throw new CrewError(`${input.ticket} no es un ticket de tu Capitán`);
+            }
+          }
           await crew.report({
             marinero,
+            ticketId: input.ticket ?? null,
             status,
             summary: input.summary,
             branch: input.branch ?? null,

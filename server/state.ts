@@ -665,16 +665,23 @@ export class State {
 
   updateMarinero(
     agentId: string,
-    patch: { status: MarineroStatus; summary?: string; branch?: string; evidence?: string[] },
+    patch: {
+      status: MarineroStatus;
+      summary?: string;
+      branch?: string;
+      evidence?: string[];
+      ticketId?: string;
+    },
   ): void {
     const current = this.marinero(agentId);
     if (!current) return;
     this.db
       .prepare(
-        "UPDATE marineros SET status = ?, summary = ?, branch = ?, evidence_json = ?, updated_at = ? WHERE agent_id = ?",
+        "UPDATE marineros SET status = ?, ticket_id = ?, summary = ?, branch = ?, evidence_json = ?, updated_at = ? WHERE agent_id = ?",
       )
       .run(
         patch.status,
+        patch.ticketId ?? current.ticketId,
         patch.summary ?? current.summary,
         patch.branch ?? current.branch,
         JSON.stringify(patch.evidence ?? current.evidence),

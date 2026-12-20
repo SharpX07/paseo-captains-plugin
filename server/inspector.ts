@@ -7,6 +7,7 @@ import { latestContract } from "./contracts";
 import type { Crew, PaseoApi } from "./crew";
 import { commentPr, type PrFacts, prDiff, prFacts } from "./github";
 import { extractJson } from "./json";
+import { providerFor } from "./profiles";
 import type { Captain, Inspection, Marinero, Ticket } from "./state";
 
 const INSPECTOR_TIMEOUT_MS = 10 * 60_000;
@@ -84,6 +85,8 @@ const verdictSchema = z.object({
       z.object({
         afirmacion: z.string(),
         respaldada: z.boolean(),
+        // Whether the claim backs a contract criterion. Only those can sink a round.
+        material: z.boolean().default(true),
         fuente: z.string().default(""),
       }),
     )
@@ -136,10 +139,11 @@ const OUTPUT_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        required: ["afirmacion", "respaldada"],
+        required: ["afirmacion", "respaldada", "material"],
         properties: {
           afirmacion: { type: "string" },
           respaldada: { type: "boolean" },
+          material: { type: "boolean" },
           fuente: { type: "string" },
         },
       },
@@ -172,7 +176,9 @@ const RESPONSE_TEMPLATE = JSON.stringify(
     resumen: "Una o dos frases.",
     contrato: [{ criterio: "Texto del criterio", cumple: true, nota: "Dónde se ve" }],
     hallazgos: [{ severidad: "menor", archivo: "src/x.js", detalle: "Qué pasa" }],
-    evidencia: [{ afirmacion: "npm test 10/10", respaldada: true, fuente: "ruta o PR" }],
+    evidencia: [
+      { afirmacion: "npm test 10/10", respaldada: true, material: true, fuente: "ruta o PR" },
+    ],
     guia: {
       grupos: [{ criticidad: "central", archivos: ["src/x.js"], nota: "Por qué" }],
       acoplamientos: ["Qué módulo pasa a depender de cuál"],
@@ -303,12 +309,12 @@ function inspectorPrompt(input: {
     (pr, index) =>
       `## PR #${pr.number} (${index + 1} de ${prs.length} en orden de merge): ${pr.title}\n${pr.head} → ${pr.base}\n\`\`\`diff\n${diffs[index]}\n\`\`\``,
   );
-  return `Eres el Inspector del harness Capitanes: un revisor independiente que no participó en escribir este código. Revisa el diff final contra el contrato vigente. No uses Bash ni edites nada. Puedes leer archivos del repo con Read, Grep y Glob si necesitas contexto. Responde solo con el JSON pedido, en español.
+  return `Eres el Inspector del harness Capitanes: un revisor independiente que no participó en escribir este código. Revisa el diff final contra el contrato vigente. No puedes editar ni ejecutar nada. Puedes leer archivos del repo y de la Bodega con Read, Grep y Glob si necesitas contexto. Responde solo con el JSON pedido, en español.
 
 Apruebas solo si se cumplen las tres condiciones:
 1. Cada criterio de aceptación, interfaz y test del contrato se cumple; lista cada uno en "contrato".
 2. No hay código huérfano (sin uso ni test) ni desviaciones de diseño sin una enmienda aprobada.
-3. Cada resultado que afirman los Marineros (tests que pasan, métricas, comportamiento) tiene respaldo en su evidencia o en el diff; lista cada afirmación en "evidencia".
+3. Cada resultado que afirman los Marineros (tests que pasan, métricas, comportamiento) tiene respaldo en su evidencia o en el diff; lista cada afirmación en "evidencia". Marca material: true si la afirmación sostiene un criterio del contrato; una afirmación material sin respaldo rechaza la entrega. Las demás (detalles del commit, comentarios) van con material: false.
 
 Usa "bloqueante" para lo que rompe el contrato o fabrica resultados, "mayor" para bugs o desviaciones, "menor" para estilo. Con cualquier bloqueante o mayor el veredicto es rechazado.
 
@@ -542,18 +548,17 @@ export class Inspector {
     });
     let agentId: string | null = null;
     try {
+      await this.crew.ensureProfiles(paseo);
       const agent = await paseo.agents.create({
-        config: {
-          provider: `${inspector.provider}/${inspector.model}`,
-          // Reads need no approval; anything else stops the turn instead of running unattended.
-          ...(inspector.provider === "claude" ? { modeId: "default" } : {}),
-        },
+        // The read-only profile; agent.create.before sets the unattended mode.
+        config: { provider: providerFor(settings, "inspector", inspector.model) },
         cwd: captain.repo,
         title: `Inspector ${ticket.id} r${inspection.round}`,
         background: true,
         prompt: inspectorPrompt({ ticket, contract, prs: gathered.prs, diffs, agents, marineros }),
         outputSchema: OUTPUT_SCHEMA,
         labels: { "captains.role": "inspector", "captains.ticket": ticket.id },
+        metadata: { captains: { captain: captain.id, ticket: ticket.id } },
       });
       agentId = agent.id;
       state.updateInspection(id, { agentId });
@@ -583,7 +588,7 @@ export class Inspector {
     const fails =
       parsed.hallazgos.some((item) => item.severidad !== "menor") ||
       parsed.contrato.some((item) => !item.cumple) ||
-      parsed.evidencia.some((item) => !item.respaldada);
+      parsed.evidencia.some((item) => item.material && !item.respaldada);
     await this.finish(paseo, inspection, ticket, captain, heads, {
       ...parsed,
       veredicto: fails ? "rechazado" : parsed.veredicto,
@@ -645,10 +650,10 @@ export class Inspector {
         },
         result.lastMessage,
       );
-      await ref.archive().catch(() => undefined);
     } catch (error) {
       await this.fail(paseo, inspection.id, ticket, captain, error);
     } finally {
+      await ref.archive().catch(() => undefined);
       this.running.delete(inspection.id);
     }
     return true;

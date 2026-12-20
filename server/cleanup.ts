@@ -13,7 +13,11 @@ export async function closeTicket(crew: Crew, paseo: PaseoApi, ticket: Ticket) {
   const state = await crew.state();
   const marineros = state
     .marineros(ticket.captainId ?? undefined)
-    .filter((marinero) => marinero.ticketId === ticket.id && !marinero.archivedAt);
+    // A Marinero still working was handed other work: it stays.
+    .filter(
+      (marinero) =>
+        marinero.ticketId === ticket.id && !marinero.archivedAt && marinero.status !== "trabajando",
+    );
   const workspaces = new Set<string>();
   for (const marinero of marineros) {
     const ref = paseo.agents.ref(marinero.agentId);

@@ -570,6 +570,7 @@ export class Crew {
 
   async report(input: {
     marinero: Marinero;
+    ticketId: string | null;
     status: MarineroStatus;
     summary: string;
     branch: string | null;
@@ -584,6 +585,7 @@ export class Crew {
     const state = await this.state();
     state.updateMarinero(input.marinero.agentId, {
       status: input.status,
+      ticketId: input.ticketId ?? undefined,
       summary: input.summary,
       branch: input.branch ?? undefined,
       evidence: input.evidence,
@@ -801,18 +803,28 @@ export class Crew {
 
   // Usage
 
-  async recordTurn(paseo: PaseoApi, agentId: string) {
+  // Records a turn of any harness agent. Capitanes and Marineros are known rows; the Inspector and
+  // the Práctico carry their role, and the Inspector its Capitán, in the agent's metadata.
+  async recordTurn(paseo: PaseoApi, agentId: string, metadata: Record<string, unknown> = {}) {
     const state = await this.state();
     const captain = state.captainByAgent(agentId);
     const marinero = captain ? null : state.marinero(agentId);
-    if (!captain && !marinero) return;
+    const tagged = (metadata.captains ?? {}) as { role?: string; captain?: string };
+    const role = captain
+      ? "capitan"
+      : marinero
+        ? "marinero"
+        : tagged.role === "inspector" || tagged.role === "practico"
+          ? tagged.role
+          : null;
+    if (!role) return;
     const ref = paseo.agents.ref(agentId);
     await ref.refresh();
     const usage = ref.lastUsage;
     state.recordTurn({
       agentId,
-      role: captain ? "capitan" : "marinero",
-      captainId: captain?.id ?? marinero?.captainId ?? null,
+      role,
+      captainId: captain?.id ?? marinero?.captainId ?? tagged.captain ?? null,
       inputTokens: (usage?.inputTokens ?? 0) + (usage?.cachedInputTokens ?? 0),
       outputTokens: usage?.outputTokens ?? 0,
       totalCostUsd: usage?.totalCostUsd ?? null,

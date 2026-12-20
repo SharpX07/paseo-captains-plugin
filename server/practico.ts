@@ -135,6 +135,7 @@ ${domains.join("\n\n")}`;
     prompt,
     outputSchema: OUTPUT_SCHEMA,
     labels: { "captains.role": "practico", "captains.ticket": ticket.id },
+    metadata: { captains: { role: "practico", ticket: ticket.id } },
   });
   try {
     const result = await agent.waitForFinish(PRACTICO_TIMEOUT_MS);
