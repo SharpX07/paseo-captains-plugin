@@ -1,16 +1,12 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { admitMarinero, admitModel, hostResources } from "./capitania";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
-import { PROFILE_IDS, roleForProvider } from "./profiles";
+import { PROFILE_IDS, roleForProvider, unattendedMode } from "./profiles";
 import { marineroPrompt } from "./prompts";
 import { captainTools, marineroTools } from "./tools";
 import type { Vigia } from "./vigia";
 
 const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
-
-// Claude Code's mode for agents nobody watches. Merges and force pushes stay blocked by the
-// provider profile's disallowed tools and by branch protection.
-const UNATTENDED_MODE: Record<string, string> = { claude: "bypassPermissions" };
 
 export function registerHooks(
   server: PluginServerContext,
@@ -28,7 +24,7 @@ export function registerHooks(
         const admission = admitModel(settings, request.config.model ?? undefined);
         if (!admission.ok) throw new CrewError(admission.reason ?? "Modelo no permitido");
       }
-      const mode = UNATTENDED_MODE[settings.roles[role].provider];
+      const mode = unattendedMode(settings.roles[role].provider);
       return {
         ...request,
         config: mode ? { ...request.config, modeId: mode } : request.config,

@@ -115,6 +115,10 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE tickets ADD COLUMN kind TEXT NOT NULL DEFAULT 'ticket';
   `,
+  `
+  ALTER TABLE marineros ADD COLUMN server_id TEXT;
+  ALTER TABLE marineros ADD COLUMN turn_at TEXT;
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -267,6 +271,11 @@ export interface Marinero {
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
+  // The connected host (estación) the Marinero runs on; null when it runs on this daemon.
+  serverId: string | null;
+  // When the plugin last sent a station Marinero work, so a finished turn is told apart from an
+  // idle agent that has not started yet.
+  turnAt: string | null;
 }
 
 export interface UsageTotals {
@@ -383,6 +392,8 @@ function toMarinero(row: Row): Marinero {
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
     archivedAt: strOrNull(row.archived_at),
+    serverId: strOrNull(row.server_id),
+    turnAt: strOrNull(row.turn_at),
   };
 }
 
@@ -610,16 +621,57 @@ export class State {
     ticketId: string | null;
     title: string | null;
     bodegaDir: string;
+    serverId?: string | null;
   }): Marinero {
     const at = now();
+    const serverId = input.serverId ?? null;
     this.db
       .prepare(
         `INSERT INTO marineros (agent_id, captain_id, ticket_id, title, bodega_dir, status,
-          created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'trabajando', ?, ?)
+          created_at, updated_at, server_id, turn_at) VALUES (?, ?, ?, ?, ?, 'trabajando', ?, ?, ?, ?)
           ON CONFLICT(agent_id) DO NOTHING`,
       )
-      .run(input.agentId, input.captainId, input.ticketId, input.title, input.bodegaDir, at, at);
+      .run(
+        input.agentId,
+        input.captainId,
+        input.ticketId,
+        input.title,
+        input.bodegaDir,
+        at,
+        at,
+        serverId,
+        serverId ? at : null,
+      );
     return this.marinero(input.agentId)!;
+  }
+
+  // A station Marinero the plugin just sent work to.
+  startStationTurn(agentId: string, ticketId?: string): void {
+    const at = now();
+    this.db
+      .prepare(
+        "UPDATE marineros SET status = 'trabajando', turn_at = ?, updated_at = ?, ticket_id = COALESCE(?, ticket_id) WHERE agent_id = ?",
+      )
+      .run(at, at, ticketId ?? null, agentId);
+  }
+
+  // Station Marineros the plugin still waits on.
+  stationMarinerosWorking(): Marinero[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM marineros WHERE server_id IS NOT NULL AND archived_at IS NULL AND status = 'trabajando'",
+      )
+      .all() as Row[];
+    return rows.map(toMarinero);
+  }
+
+  busyOnStation(serverId: string): number {
+    const row = this.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM marineros WHERE server_id = ? AND archived_at IS NULL AND status = 'trabajando'",
+      )
+      .get(serverId) as { n: number };
+    return row.n;
   }
 
   marinero(agentId: string): Marinero | null {
@@ -642,11 +694,11 @@ export class State {
     this.db.prepare("UPDATE marineros SET archived_at = ? WHERE agent_id = ?").run(at, agentId);
   }
 
-  // Marineros that hold a runtime: not archived and not reported as finished.
+  // Marineros that hold a runtime on this host: not archived and not reported as finished.
   busyMarineros(): number {
     const row = this.db
       .prepare(
-        "SELECT COUNT(*) AS n FROM marineros WHERE archived_at IS NULL AND status = 'trabajando'",
+        "SELECT COUNT(*) AS n FROM marineros WHERE archived_at IS NULL AND status = 'trabajando' AND server_id IS NULL",
       )
       .get() as { n: number };
     return row.n;

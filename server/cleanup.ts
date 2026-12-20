@@ -18,11 +18,19 @@ export async function closeTicket(crew: Crew, paseo: PaseoApi, ticket: Ticket) {
       (marinero) =>
         marinero.ticketId === ticket.id && !marinero.archivedAt && marinero.status !== "trabajando",
     );
-  const workspaces = new Set<string>();
+  // Workspaces by host: "" is this daemon, otherwise an estación's serverId.
+  const workspaces = new Map<string, Set<string>>();
   for (const marinero of marineros) {
-    const ref = paseo.agents.ref(marinero.agentId);
+    const host = marinero.serverId ?? "";
+    const api = await apiFor(crew, paseo, host);
+    if (!api) continue;
+    const ref = api.agents.ref(marinero.agentId);
     await ref.refresh().catch(() => null);
-    if (ref.workspaceId) workspaces.add(ref.workspaceId);
+    if (ref.workspaceId) {
+      const set = workspaces.get(host) ?? new Set<string>();
+      set.add(ref.workspaceId);
+      workspaces.set(host, set);
+    }
     await ref
       .archive()
       .then(({ archivedAt }) => state.archiveMarinero(marinero.agentId, archivedAt))
@@ -31,24 +39,38 @@ export async function closeTicket(crew: Crew, paseo: PaseoApi, ticket: Ticket) {
       );
   }
   if (ticket.status === "hecho") {
-    for (const workspaceId of workspaces) await releaseWorktree(crew, paseo, workspaceId);
+    for (const [host, ids] of workspaces) {
+      const api = await apiFor(crew, paseo, host);
+      if (!api) continue;
+      for (const workspaceId of ids) await releaseWorktree(crew, api, host, workspaceId);
+    }
   }
   await notifyDependents(crew, paseo, ticket);
 }
 
-async function releaseWorktree(crew: Crew, paseo: PaseoApi, workspaceId: string) {
-  const ref = paseo.workspaces.ref(workspaceId);
+// An estación that is offline keeps its Marineros until the next close; nothing here retries.
+async function apiFor(crew: Crew, paseo: PaseoApi, host: string): Promise<PaseoApi | null> {
+  if (!host) return paseo;
+  return crew.stations.api(paseo, host).catch((error: unknown) => {
+    console.error(`[captains] estación ${host} no disponible al cerrar`, error);
+    return null;
+  });
+}
+
+async function releaseWorktree(crew: Crew, api: PaseoApi, host: string, workspaceId: string) {
+  const ref = api.workspaces.ref(workspaceId);
   await ref.refresh().catch(() => null);
   // Only worktrees: never the checkout a Capitán works from.
   if (ref.current()?.workspaceKind !== "worktree") return;
   // Marineros of other tickets may share a feature's worktree.
   const state = await crew.state();
   for (const marinero of state.marineros().filter((item) => !item.archivedAt)) {
-    const agent = paseo.agents.ref(marinero.agentId);
+    if ((marinero.serverId ?? "") !== host) continue;
+    const agent = api.agents.ref(marinero.agentId);
     await agent.refresh().catch(() => null);
     if (agent.workspaceId === workspaceId) return;
   }
-  await paseo.workspaces
+  await api.workspaces
     .archive(workspaceId)
     .catch((error: unknown) => console.error(`[captains] archive of ${workspaceId} failed`, error));
 }

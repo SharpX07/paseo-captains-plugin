@@ -62,36 +62,46 @@ export function hostResources(root: string): Resources {
   };
 }
 
-export function admitMarinero(
-  state: State,
-  settings: CaptainsSettings,
-  captainId: string,
-  resources: Resources,
-) {
-  const { mode, perCaptainPerDay, perDay, maxConcurrentAgents, minFreeMemoryMb, minFreeDiskGb } =
-    settings.budget;
+function admitLocal(state: State, settings: CaptainsSettings, resources: Resources): Admission {
+  const { maxConcurrentAgents, minFreeMemoryMb, minFreeDiskGb } = settings.budget;
   if (resources.freeMemoryMb < minFreeMemoryMb) {
     return {
       ok: false,
-      reason: `Quedan ${resources.freeMemoryMb} MB de memoria libre y cada Marinero debe dejar al menos ${minFreeMemoryMb}. Espera a que termine alguno o archiva Marineros que ya no uses.`,
-    } satisfies Admission;
+      reason: `Quedan ${resources.freeMemoryMb} MB de memoria libre y cada Marinero debe dejar al menos ${minFreeMemoryMb}. Espera a que termine alguno, archiva Marineros que ya no uses o lanza el Marinero en una estación.`,
+    };
   }
   if (resources.freeDiskGb < minFreeDiskGb) {
     return {
       ok: false,
       reason: `Quedan ${resources.freeDiskGb} GB de disco libre y el mínimo es ${minFreeDiskGb}. Archiva worktrees que ya no uses.`,
-    } satisfies Admission;
+    };
   }
-  const unit = UNITS[mode];
   const busy = state.busyMarineros();
   // Capitanes count against the limit too: each one holds a runtime.
   const captains = state.captains().length;
   if (busy + captains >= maxConcurrentAgents) {
     return {
       ok: false,
-      reason: `Hay ${busy} Marineros trabajando y ${captains} Capitanes; el límite es ${maxConcurrentAgents} agentes a la vez. Espera a que alguno termine o reutiliza uno que ya terminó.`,
-    } satisfies Admission;
+      reason: `Hay ${busy} Marineros trabajando aquí y ${captains} Capitanes; el límite es ${maxConcurrentAgents} agentes a la vez. Espera a que alguno termine, reutiliza uno que ya terminó o lanza el Marinero en una estación.`,
+    };
   }
+  return { ok: true };
+}
+
+// `resources` is null for a Marinero on an estación: this host's memory, disk and agent count do
+// not apply there, and the caller checks the estación's own limit. The budget always applies.
+export function admitMarinero(
+  state: State,
+  settings: CaptainsSettings,
+  captainId: string,
+  resources: Resources | null,
+): Admission {
+  if (resources) {
+    const local = admitLocal(state, settings, resources);
+    if (!local.ok) return local;
+  }
+  const { mode, perCaptainPerDay, perDay } = settings.budget;
+  const unit = UNITS[mode];
   if (perCaptainPerDay !== null) {
     const used = spent(state, mode, captainId);
     if (used >= perCaptainPerDay) {
@@ -99,7 +109,7 @@ export function admitMarinero(
         ok: false,
         budget: true,
         reason: `${captainId} ya usó ${round(used)} ${unit} hoy; su límite es ${perCaptainPerDay}.`,
-      } satisfies Admission;
+      };
     }
   }
   if (perDay !== null) {
@@ -109,10 +119,10 @@ export function admitMarinero(
         ok: false,
         budget: true,
         reason: `El harness ya usó ${round(used)} ${unit} hoy; el límite diario es ${perDay}.`,
-      } satisfies Admission;
+      };
     }
   }
-  return { ok: true } satisfies Admission;
+  return { ok: true };
 }
 
 function round(value: number) {

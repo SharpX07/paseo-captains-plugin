@@ -20,6 +20,8 @@ import { type Route, routeByRules, routeWithPractico } from "./practico";
 import { captainPrompt, ticketMessage } from "./prompts";
 import { ensureProfiles, providerFor } from "./profiles";
 import { RFC_NONE, type Rfc, rfcMarkdown, rfcPath } from "./rfc";
+import { Stations } from "./stations";
+import { Vigia } from "./vigia";
 import type {
   Ask,
   AskKind,
@@ -71,10 +73,14 @@ export class Crew {
   private readonly triaging = new Set<string>();
   readonly inspector: Inspector;
   readonly merger: Merger;
+  readonly vigia: Vigia;
+  readonly stations: Stations;
 
   constructor(private readonly deps: CrewDeps) {
     this.inspector = new Inspector(this);
     this.merger = new Merger(this);
+    this.vigia = new Vigia(this);
+    this.stations = new Stations(this);
   }
 
   // Archives the crew of a ticket that just closed and tells whoever was waiting on it.
@@ -551,6 +557,7 @@ export class Crew {
     captain: Captain;
     ticketId: string | null;
     title: string | null;
+    serverId?: string | null;
   }): Promise<Marinero> {
     const state = await this.state();
     const existing = state.marinero(input.agentId);
@@ -565,6 +572,7 @@ export class Crew {
       ticketId: input.ticketId,
       title: input.title,
       bodegaDir,
+      serverId: input.serverId ?? null,
     });
   }
 
@@ -576,7 +584,11 @@ export class Crew {
     branch: string | null;
     evidence: string[];
   }) {
-    const missing = input.evidence.filter((item) => !existsSync(item));
+    // A station Marinero's evidence lives on the estación or in GitHub, so only the paths of a
+    // local Marinero can be checked here.
+    const missing = input.marinero.serverId
+      ? []
+      : input.evidence.filter((item) => !existsSync(item));
     if (missing.length > 0) {
       throw new CrewError(
         `Esta evidencia no existe: ${missing.join(", ")}. Guárdala primero en ${input.marinero.bodegaDir}.`,
@@ -598,6 +610,7 @@ export class Crew {
           summary: input.summary,
           branch: input.branch,
           evidence: input.evidence,
+          station: input.marinero.serverId,
           at: new Date().toISOString(),
         },
         null,

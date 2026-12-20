@@ -45,6 +45,14 @@ const MARINERO_PASEO_TOOLS_OFF = [
 // outside its working directory; instead it loses every tool that writes or runs code.
 const READ_ONLY = ["Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"];
 
+// The provider's mode for agents nobody watches. Merges and force pushes stay blocked by the
+// profile's disallowed tools and by branch protection.
+const UNATTENDED_MODE: Record<string, string> = { claude: "bypassPermissions" };
+
+export function unattendedMode(provider: string): string | undefined {
+  return UNATTENDED_MODE[provider];
+}
+
 export function roleForProvider(provider: string): ProfileRole | null {
   if (provider === PROFILE_IDS.capitan) return "capitan";
   if (provider === PROFILE_IDS.marinero) return "marinero";
@@ -54,6 +62,21 @@ export function roleForProvider(provider: string): ProfileRole | null {
 
 export function providerFor(settings: CaptainsSettings, role: ProfileRole, model?: string) {
   return `${PROFILE_IDS[role]}/${model ?? settings.roles[role].model}`;
+}
+
+function marineroProfile(settings: CaptainsSettings) {
+  return {
+    extends: settings.roles.marinero.provider,
+    label: "Marinero (Capitanes)",
+    description: "Perfil del harness para Marineros. Lo mantiene el plugin Capitanes.",
+    disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NO_MERGE, "Bash(paseo:*)"],
+    paseoTools: { disabledTools: MARINERO_PASEO_TOOLS_OFF },
+  };
+}
+
+// An estación (a connected host) runs only Marineros, so it only needs their profile.
+export async function ensureStationProfile(station: PaseoApi, settings: CaptainsSettings) {
+  await station.config.patch({ providers: { [PROFILE_IDS.marinero]: marineroProfile(settings) } });
 }
 
 export async function ensureProfiles(paseo: PaseoApi, settings: CaptainsSettings) {
@@ -69,13 +92,7 @@ export async function ensureProfiles(paseo: PaseoApi, settings: CaptainsSettings
           disabledTools: settings.wake.mode === "vigia" ? ["subscribe_agent"] : [],
         },
       },
-      [PROFILE_IDS.marinero]: {
-        extends: settings.roles.marinero.provider,
-        label: "Marinero (Capitanes)",
-        description: "Perfil del harness para Marineros. Lo mantiene el plugin Capitanes.",
-        disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NO_MERGE, "Bash(paseo:*)"],
-        paseoTools: { disabledTools: MARINERO_PASEO_TOOLS_OFF },
-      },
+      [PROFILE_IDS.marinero]: marineroProfile(settings),
       [PROFILE_IDS.inspector]: {
         extends: settings.roles.inspector.provider,
         label: "Inspector (Capitanes)",

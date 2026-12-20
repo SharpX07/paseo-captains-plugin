@@ -9,7 +9,7 @@ const URGENT: ReadonlySet<VigiaKind> = new Set([
   "permiso",
 ]);
 
-const LABELS: Record<VigiaKind, string> = {
+export const VIGIA_LABELS: Record<VigiaKind, string> = {
   hecho: "terminó",
   sin_reporte: "terminó el turno sin reportar",
   fallo: "FALLÓ",
@@ -37,7 +37,7 @@ function minutesSince(iso: string): number {
 
 function line(event: VigiaEvent): string {
   const who = `Marinero ${event.agentId.slice(0, 8)}${event.ticketId ? ` (${event.ticketId})` : ""}`;
-  return `- ${who} ${LABELS[event.kind]}: ${event.text}`;
+  return `- ${who} ${VIGIA_LABELS[event.kind]}: ${event.text}`;
 }
 
 // The Vigía decides when a Capitán hears from its Marineros. It is code, not a model: routine
@@ -108,6 +108,8 @@ export class Vigia {
     const state = await this.crew.state();
     for (const captain of state.captains()) {
       for (const marinero of state.busyMarinerosOf(captain.id)) {
+        // The Estaciones watch their own Marineros.
+        if (marinero.serverId) continue;
         if (Date.now() - Date.parse(marinero.updatedAt) < LOST_TURN_MS) continue;
         const refreshed = await paseo.agents
           .ref(marinero.agentId)

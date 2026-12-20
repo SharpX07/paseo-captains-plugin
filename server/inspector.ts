@@ -294,6 +294,19 @@ async function marineroSection(marineros: Marinero[]): Promise<string> {
     parts.push(
       `## Marinero ${marinero.agentId.slice(0, 8)} (${marinero.status}${marinero.branch ? `, rama ${marinero.branch}` : ""})\n${marinero.summary ?? "(sin resumen)"}`,
     );
+    if (marinero.serverId) {
+      // A station Marinero cannot write to the Bodega: its evidence is what it cites (commands,
+      // commits, PR or CI links), and the plugin kept its last messages here.
+      parts.push(
+        `Trabajó en una estación (${marinero.serverId}), sin acceso a la Bodega. Su evidencia son citas, no archivos; contrástalas con el diff y con la CI de arriba. Sus últimos mensajes están en ${marinero.bodegaDir}.`,
+      );
+      if (marinero.evidence.length > 0) {
+        parts.push(
+          `### Evidencia citada\n${marinero.evidence.map((item) => `- ${item}`).join("\n")}`,
+        );
+      }
+      continue;
+    }
     for (const file of marinero.evidence) {
       parts.push(`### Evidencia ${file}\n\`\`\`\n${await excerpt(file, EVIDENCE_CHARS)}\n\`\`\``);
     }

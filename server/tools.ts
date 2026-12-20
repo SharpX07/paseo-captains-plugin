@@ -70,7 +70,9 @@ async function inspectMarinero(crew: Crew, paseo: PaseoApi, captainId: string, a
   const marinero = (await crew.state()).marinero(agentId);
   if (!marinero) throw new CrewError(`${agentId} no es un Marinero del harness`);
   if (marinero.captainId !== captainId) throw new CrewError(`${agentId} no es tu Marinero`);
-  const ref = paseo.agents.ref(agentId);
+  const api = marinero.serverId ? await crew.stations.api(paseo, marinero.serverId) : paseo;
+  const ref = api.agents.ref(agentId);
+  await ref.refresh().catch(() => null);
   const page = await ref.timeline.refetch({ direction: "tail", limit: 80 });
   const messages = page.entries
     .map((entry) => entry.item)
@@ -83,7 +85,7 @@ async function inspectMarinero(crew: Crew, paseo: PaseoApi, captainId: string, a
       return `${who} ${text}`;
     });
   return [
-    `Marinero ${marinero.agentId} · ${marinero.title ?? "sin título"}`,
+    `Marinero ${marinero.agentId} · ${marinero.title ?? "sin título"}${marinero.serverId ? ` · estación ${marinero.serverId}` : ""}`,
     `Ticket: ${marinero.ticketId ?? "ninguno"} · estado del harness: ${marinero.status} · agente: ${ref.status ?? "desconocido"}`,
     `Rama: ${marinero.branch ?? "sin reportar"}`,
     `Resumen: ${marinero.summary ?? "sin reporte"}`,
@@ -228,6 +230,97 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
         try {
           const captain = await captainOf(crew, agent.id);
           return { text: await inspectMarinero(crew, paseo, captain.id, agent_id) };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
+      name: "estaciones",
+      title: "Ver estaciones",
+      description:
+        "Lista las estaciones en línea (otras máquinas conectadas a Paseo donde puedes lanzar Marineros) con sus Marineros trabajando y su límite.",
+      input: z.object({}),
+      async execute(_input, { agent, paseo }) {
+        try {
+          await captainOf(crew, agent.id);
+          const stations = await crew.stations.list(paseo);
+          if (stations.length === 0) return { text: "No hay estaciones en línea." };
+          return {
+            text: stations
+              .map(
+                (station) =>
+                  `- ${station.label} (${station.serverId}): ${station.busy}/${station.maxMarineros} Marineros trabajando${station.root ? `; repos en ${station.root}` : ""}`,
+              )
+              .join("\n"),
+          };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
+      name: "marinero_estacion",
+      title: "Lanzar un Marinero en una estación",
+      description:
+        "Lanza un Marinero en una estación, en un worktree que el harness crea ahí. Te aviso cuando termine o se bloquee. La tarea es el initialPrompt completo: objetivo, alcance, criterios, tests. El Marinero no ve la Bodega: pídele que haga push de su rama.",
+      input: z.object({
+        ticket: z.string().optional().describe("Tu ticket para este trabajo"),
+        title: z.string().min(1),
+        task: z.string().min(1).describe("La tarea completa para el Marinero"),
+        branch: z.string().min(1).describe("Rama de trabajo"),
+        existing_branch: z
+          .boolean()
+          .default(false)
+          .describe("true para trabajar en una rama que ya existe en el remoto"),
+        base: z
+          .string()
+          .optional()
+          .describe("Rama base de una rama nueva; por defecto la del repo"),
+        station: z
+          .string()
+          .optional()
+          .describe("serverId o nombre; por defecto la con más espacio"),
+        model: z.string().optional(),
+      }),
+      async execute(input, { agent, paseo }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          if (input.ticket) await requireOwnTicket(crew, captain.id, input.ticket);
+          const result = await crew.stations.launch(paseo, captain, {
+            station: input.station ?? null,
+            ticketId: input.ticket ?? null,
+            title: input.title,
+            task: input.task,
+            branch: input.branch,
+            base: input.base ?? null,
+            existingBranch: input.existing_branch,
+            model: input.model ?? null,
+          });
+          return {
+            text: `Marinero ${result.marinero.agentId} trabajando en la estación ${result.station.label}, en ${result.cwd ?? "su worktree"}. Te aviso cuando termine; termina tu turno si no tienes otra cosa que hacer.`,
+          };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    }),
+    defineAgentTool({
+      name: "marinero_estacion_enviar",
+      title: "Escribir a un Marinero de una estación",
+      description:
+        "Manda una corrección o una tarea nueva a uno de tus Marineros de una estación. Te aviso cuando termine ese turno.",
+      input: z.object({
+        agent_id: z.string().min(1),
+        text: z.string().min(1),
+        ticket: z.string().optional().describe("Si lo pasas a otro ticket tuyo"),
+      }),
+      async execute(input, { agent, paseo }) {
+        try {
+          const captain = await captainOf(crew, agent.id);
+          if (input.ticket) await requireOwnTicket(crew, captain.id, input.ticket);
+          await crew.stations.send(paseo, captain, input.agent_id, input.text, input.ticket);
+          return { text: "Enviado. Te aviso cuando termine ese turno." };
         } catch (error) {
           return failure(error);
         }
