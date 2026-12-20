@@ -122,10 +122,31 @@ export async function retargetPr(url: string, base: string): Promise<void> {
   await gh(["pr", "edit", url, "--base", base]);
 }
 
-export async function deleteBranch(prUrl: string, branch: string): Promise<void> {
+function repoOf(prUrl: string): string {
   const match = /github\.com\/([^/]+)\/([^/]+)\/pull\//.exec(prUrl);
   if (!match) throw new Error(`No reconozco el PR ${prUrl}`);
-  await gh(["api", "-X", "DELETE", `repos/${match[1]}/${match[2]}/git/refs/heads/${branch}`]);
+  return `${match[1]}/${match[2]}`;
+}
+
+export async function deleteBranch(prUrl: string, branch: string): Promise<void> {
+  await gh(["api", "-X", "DELETE", `repos/${repoOf(prUrl)}/git/refs/heads/${branch}`]);
+}
+
+// Every open PR in the repo based on this branch, whichever ticket it belongs to.
+export async function openPrsOnBase(prUrl: string, branch: string): Promise<string[]> {
+  const out = await gh([
+    "pr",
+    "list",
+    "--repo",
+    repoOf(prUrl),
+    "--base",
+    branch,
+    "--state",
+    "open",
+    "--json",
+    "url",
+  ]);
+  return (JSON.parse(out) as { url: string }[]).map((pr) => pr.url);
 }
 
 // Brings a PR that is behind its base up to date with a merge commit, as the Update branch

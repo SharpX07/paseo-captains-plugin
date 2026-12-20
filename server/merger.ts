@@ -1,5 +1,5 @@
 import type { Crew, PaseoApi } from "./crew";
-import { deleteBranch, mergePr, prFacts, retargetPr, updateBranch } from "./github";
+import { deleteBranch, mergePr, openPrsOnBase, prFacts, retargetPr, updateBranch } from "./github";
 import type { Ticket } from "./state";
 
 // A ticket mergeando this long without finishing stops and goes back to its Capitán.
@@ -109,15 +109,21 @@ export class Merger {
     return { kind: "hecho" };
   }
 
-  // The next PR of the stack moves onto the merged PR's base before its branch goes away;
-  // deleting a branch first would close every PR based on it.
+  // Every open PR based on the merged branch moves onto its base before the branch goes away:
+  // deleting a branch first would close them. That includes PRs of other tickets stacked on it
+  // (SBX-12's PR sat on SBX-11's branch). If one cannot be moved, the branch stays.
   private async restack(ticket: Ticket, index: number, head: string, base: string) {
-    const next = ticket.prs[index + 1];
-    if (next) {
-      const facts = await prFacts(next.url);
-      if (facts.state === "OPEN" && facts.base === head) await retargetPr(next.url, base);
+    const url = ticket.prs[index].url;
+    try {
+      for (const stacked of await openPrsOnBase(url, head)) await retargetPr(stacked, base);
+    } catch (error) {
+      console.error(
+        `[captains] could not move the PRs based on ${head}; keeping the branch`,
+        error,
+      );
+      return;
     }
-    await deleteBranch(ticket.prs[index].url, head).catch((error: unknown) =>
+    await deleteBranch(url, head).catch((error: unknown) =>
       console.error(`[captains] could not delete ${head}`, error),
     );
   }
