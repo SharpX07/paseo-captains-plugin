@@ -45,6 +45,9 @@ export default function contribute(server: PluginServerContext) {
   };
 
   const removeHooks = registerHooks(server, crew, remember);
+  crew
+    .reconcileMergeAsks()
+    .catch((error: unknown) => console.error("[captains] merge reconcile failed", error));
 
   server.handle(statusRpc, async () => status(await current));
   server.handle(overviewRpc, async (_input, context) => {

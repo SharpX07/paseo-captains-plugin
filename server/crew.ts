@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import type { CaptainsSettings } from "../shared/settings";
 import { commitFiles, seedFiles } from "./bitacora";
@@ -8,6 +11,11 @@ import type { Started } from "./harness";
 import { captainPrompt, ticketMessage } from "./prompts";
 import { ensureProfiles, providerFor } from "./profiles";
 import type { Ask, AskKind, Captain, Marinero, MarineroStatus, State, Ticket } from "./state";
+
+const run = promisify(execFile);
+
+export const MERGE_YES = "Mergear";
+export const MERGE_NO = "Todavía no";
 
 export type PaseoApi = PluginHandlerContext["paseo"];
 type Notifications = PluginServerContext["notifications"];
@@ -182,8 +190,65 @@ export class Crew {
     return ask;
   }
 
+  // Miguel's merge order goes through the Buzón: the Capitán marks the ticket pr_abierto and
+  // Miguel answers this ask. Agents never merge.
+  async requestMerge(captain: Captain, ticket: Ticket) {
+    const state = await this.state();
+    if (state.pendingAsk(ticket.id, "merge")) return;
+    await this.openAsk({
+      captain,
+      ticketId: ticket.id,
+      kind: "merge",
+      question: `¿Mergeo ${ticket.id}: ${ticket.title}?`,
+      context: [ticket.summary, ...ticket.prs.map((pr) => pr.url)].filter(Boolean).join("\n"),
+      options: [MERGE_YES, MERGE_NO],
+      recommendation: null,
+      defaultOption: null,
+      urgent: false,
+      expiresInMinutes: null,
+    });
+  }
+
+  // A ticket left in pr_abierto without its merge ask (for example, from before a restart) gets
+  // one again.
+  async reconcileMergeAsks() {
+    const state = await this.state();
+    for (const ticket of state.tickets()) {
+      if (ticket.status !== "pr_abierto" || !ticket.captainId) continue;
+      const captain = state.captain(ticket.captainId);
+      if (captain) await this.requestMerge(captain, ticket);
+    }
+  }
+
+  private async merge(ticket: Ticket) {
+    // Outside any checkout, so gh only talks to GitHub. Branch protection still applies.
+    for (const pr of ticket.prs) {
+      try {
+        await run("gh", ["pr", "merge", pr.url, "--squash", "--delete-branch"], { cwd: tmpdir() });
+      } catch (error) {
+        const detail = (error as { stderr?: string }).stderr?.trim() || String(error);
+        throw new CrewError(`No pude mergear ${pr.url}: ${detail}`);
+      }
+    }
+  }
+
   async answerAsk(paseo: PaseoApi, id: string, answer: string): Promise<Ask> {
     const state = await this.state();
+    const pending = state.ask(id);
+    if (pending?.kind === "merge" && pending.status === "pendiente" && answer === MERGE_YES) {
+      const ticket = pending.ticketId ? state.ticket(pending.ticketId) : null;
+      if (!ticket || ticket.prs.length === 0) throw new CrewError("El ticket no tiene PRs");
+      await this.merge(ticket);
+      state.updateTicket(ticket.id, { status: "hecho" });
+      const merged = state.closeAsk(id, "respondida", answer);
+      if (!merged) throw new CrewError(`El ask ${id} ya estaba cerrado`);
+      await this.deliverAsk(
+        paseo,
+        merged,
+        `[Buzón] Miguel mergeó ${ticket.id} (${ticket.prs.map((pr) => pr.url).join(", ")}). El ticket queda hecho. Cierra tu parte: actualiza plan.md y el digest del dominio si algo cambió.`,
+      );
+      return merged;
+    }
     const ask = state.closeAsk(id, "respondida", answer);
     if (!ask) throw new CrewError(`El ask ${id} no existe o ya está cerrado`);
     await this.deliverAsk(paseo, ask, `[Buzón] Respuesta de Miguel a ${ask.id}: ${answer}`);

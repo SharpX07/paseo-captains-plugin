@@ -124,6 +124,7 @@ export const ASK_KINDS = [
   "decision_producto",
   "irreversible",
   "presupuesto",
+  "merge",
   "otro",
 ] as const;
 export type AskKind = (typeof ASK_KINDS)[number];
@@ -429,6 +430,13 @@ export class State {
       )
       .run(status, answer, now(), id);
     return result.changes === 1 ? this.ask(id) : null;
+  }
+
+  pendingAsk(ticketId: string, kind: AskKind): Ask | null {
+    const row = this.db
+      .prepare("SELECT * FROM asks WHERE ticket_id = ? AND kind = ? AND status = 'pendiente'")
+      .get(ticketId, kind) as Row | undefined;
+    return row ? toAsk(row) : null;
   }
 
   expiredAsks(at: string): Ask[] {

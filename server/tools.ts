@@ -188,11 +188,17 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
             throw new CrewError("Con pr_abierto pasa al menos un PR en prs");
           }
           const state = await crew.state();
-          state.updateTicket(input.ticket, {
+          const ticket = state.updateTicket(input.ticket, {
             status: input.status,
             summary: input.summary,
             prs: input.prs,
           });
+          if (ticket && input.status === "pr_abierto") {
+            await crew.requestMerge(captain, ticket);
+            return {
+              text: `Ticket ${input.ticket}: pr_abierto. Pedí a Miguel la orden de merge en el Buzón; te aviso cuando responda.`,
+            };
+          }
           return { text: `Ticket ${input.ticket}: ${input.status}` };
         } catch (error) {
           return failure(error);

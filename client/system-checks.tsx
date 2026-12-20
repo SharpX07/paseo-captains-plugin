@@ -1,7 +1,7 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
-import { ScrollView, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { statusRpc } from "../shared/status";
 
 export const STATUS_QUERY_KEY = ["captains", "status"] as const;
@@ -15,7 +15,7 @@ export function useStatus() {
   });
 }
 
-type Colors = PluginScreenProps["theme"]["colors"];
+export type Colors = PluginScreenProps["theme"]["colors"];
 
 function Check({
   colors,
@@ -58,40 +58,29 @@ function Check({
   );
 }
 
-export function StatusScreen({ theme, layout }: PluginScreenProps) {
-  const { colors } = theme;
+export function SystemChecks({ colors }: { colors: Colors }) {
   const status = useStatus();
   const data = status.data;
+  if (status.error) return <Text style={{ color: colors.statusDanger }}>{String(status.error)}</Text>;
+  if (!data) return <Text style={{ color: colors.foregroundMuted }}>Cargando…</Text>;
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.surface0 }}
-      contentContainerStyle={{ padding: layout.compact ? 16 : 24, gap: 12 }}
-    >
-      {status.error ? (
-        <Text style={{ color: colors.statusDanger }}>{String(status.error)}</Text>
-      ) : null}
-      {data ? (
-        <>
-          <Text style={{ color: colors.foregroundMuted }}>Raíz: {data.root}</Text>
-          <Check colors={colors} title="Bitácora" {...data.bitacora} />
-          <Check colors={colors} title="Bodega" {...data.bodega} />
-          <Check
-            colors={colors}
-            title={`Estado · esquema v${data.state.schemaVersion}`}
-            ok={data.state.ok}
-            path={data.state.path}
-            detail={
-              data.state.ok
-                ? Object.entries(data.state.counts)
-                    .map(([table, count]) => `${table}: ${count}`)
-                    .join(" · ")
-                : data.state.detail
-            }
-          />
-        </>
-      ) : (
-        <Text style={{ color: colors.foregroundMuted }}>Cargando…</Text>
-      )}
-    </ScrollView>
+    <View style={{ gap: 12 }}>
+      <Text style={{ color: colors.foregroundMuted }}>Raíz: {data.root}</Text>
+      <Check colors={colors} title="Bitácora" {...data.bitacora} />
+      <Check colors={colors} title="Bodega" {...data.bodega} />
+      <Check
+        colors={colors}
+        title={`Estado · esquema v${data.state.schemaVersion}`}
+        ok={data.state.ok}
+        path={data.state.path}
+        detail={
+          data.state.ok
+            ? Object.entries(data.state.counts)
+                .map(([table, count]) => `${table}: ${count}`)
+                .join(" · ")
+            : data.state.detail
+        }
+      />
+    </View>
   );
 }
