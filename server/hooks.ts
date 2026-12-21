@@ -119,9 +119,16 @@ export function registerHooks(
       if (state.marinero(agent.id)) state.archiveMarinero(agent.id, archivedAt);
     }),
 
-    // A Marinero its Capitán writes to again is working again.
-    server.addHook("agent.turn.before", async ({ agent }) => {
+    // A Marinero its Capitán writes to again is working again. A Capitán that starts a turn gets
+    // the notes left for it.
+    server.addHook("agent.turn.before", async ({ agent }, { paseo }) => {
+      remember(paseo);
       const state = await crew.state();
+      const captain = state.captainByAgent(agent.id);
+      if (captain) {
+        await crew.deliverNotes(paseo, captain);
+        return;
+      }
       const marinero = state.marinero(agent.id);
       if (marinero && marinero.status !== "trabajando") {
         state.updateMarinero(agent.id, { status: "trabajando" });
