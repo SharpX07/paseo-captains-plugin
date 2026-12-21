@@ -3,6 +3,7 @@ import { Icon, Markdown, TextInput, useToast } from "@getpaseo/plugin/client/ui"
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -54,6 +55,8 @@ import { canAttachFiles, listenForFiles } from "./web";
 const AVATAR = 30;
 const COLUMN = 760;
 const PANEL_WIDTH = 340;
+// Paseo's red-600, the colour of its own stop button.
+const STOP_RED = "#dc2626";
 
 const sheets = new WeakMap<Colors, ReturnType<typeof buildStyles>>();
 function chatStyles(colors: Colors) {
@@ -271,6 +274,15 @@ function buildStyles(c: Colors) {
       alignItems: "center",
       justifyContent: "center",
     },
+    stop: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: STOP_RED,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    stopSquare: { width: 12, height: 12, borderRadius: 2, backgroundColor: "#ffffff" },
     sendDisabled: {
       width: 36,
       height: 36,
@@ -637,6 +649,7 @@ function Composer({
   permissionCount,
   tasks,
   onSend,
+  onStop,
 }: {
   styles: Styles;
   colors: Colors;
@@ -647,8 +660,17 @@ function Composer({
   permissionCount: number;
   tasks: readonly TaskRow[];
   onSend: (text: string, behavior: SendBehavior, images?: SentImage[]) => Promise<void>;
+  onStop: () => Promise<void>;
 }) {
   const toast = useToast();
+  const [stopping, setStopping] = useState(false);
+  const stop = useCallback(() => {
+    if (stopping) return;
+    setStopping(true);
+    onStop()
+      .catch((error: unknown) => toast.show(errorText(error), { variant: "error" }))
+      .finally(() => setStopping(false));
+  }, [stopping, onStop, toast]);
   const [draft, setDraft] = useDraft(captainId);
   const showError = useCallback(
     (message: string) => toast.show(message, { variant: "error" }),
@@ -781,20 +803,36 @@ function Composer({
               <Text style={styles.queueText}>Encolar</Text>
             </Pressable>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={sendLabel(running)}
-            disabled={!ready}
-            onPress={send}
-            onLongPress={running ? queue : undefined}
-            style={ready ? styles.send : styles.sendDisabled}
-          >
-            <Icon
-              name="ArrowUp"
-              size={18}
-              color={ready ? colors.accentForeground : colors.foregroundMuted}
-            />
-          </Pressable>
+          {running && !ready ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={stopping ? "Deteniendo al Capitán" : "Detener al Capitán"}
+              disabled={stopping}
+              onPress={stop}
+              style={styles.stop}
+            >
+              {stopping ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <View style={styles.stopSquare} />
+              )}
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={sendLabel(running)}
+              disabled={!ready}
+              onPress={send}
+              onLongPress={running ? queue : undefined}
+              style={ready ? styles.send : styles.sendDisabled}
+            >
+              <Icon
+                name="ArrowUp"
+                size={18}
+                color={ready ? colors.accentForeground : colors.foregroundMuted}
+              />
+            </Pressable>
+          )}
         </View>
       </View>
     </View>
@@ -1024,6 +1062,7 @@ function CaptainChat({
           permissionCount={chat.permissions.length}
           tasks={chat.tasks}
           onSend={chat.send}
+          onStop={chat.stop}
         />
       </View>
       {panelOpen ? <View style={styles.sidePane}>{panel}</View> : null}
