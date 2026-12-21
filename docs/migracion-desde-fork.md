@@ -47,19 +47,17 @@ p ls                                                 # 5. captains running, fuen
 Comprueba después con `captains.status` (pantalla de estado o RPC) que `root`, la cabeza de la
 Bitácora, `privacy.fleet` y los límites son los de antes. Guarda `$B` hasta haberlo comprobado.
 
-Este procedimiento se ensayó en una flota temporal: instalada desde el fork, con ajustes propios y
-un commit en la Bitácora, cortada con estos pasos. Los ajustes, la cabeza de la Bitácora y el sha256
-de `harness.sqlite` quedaron iguales. La flota estaba vacía: no se ensayó con Capitanes ni
-Marineros vivos.
+Este procedimiento no se ha ensayado. La verificación es la del corte real, después del merge:
+`captains.status` por RPC en el PC y en la flota `trabajo`, con el plugin instalado desde este repo,
+y la salida guardada como evidencia en la Bodega del ticket.
 
 ## Cada instalación
 
-| Instalación                      | `PASEO_HOME`               | Qué hacer                                                                                                                                                                 |
-| -------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PC (Paseo de la máquina)         | `~/.paseo`                 | El corte de arriba con `H=~/.paseo`.                                                                                                                                      |
-| Flota `trabajo` (VM)             | `~/.paseo-fleet-trabajo`   | El corte de arriba con `H=~/.paseo-fleet-trabajo`. Después, las repeticiones de `fleet/install.sh` desde un clon de este repo ya actualizan con `plugin update`.          |
-| Estación `captains-station` (VM) | `~/.paseo-captains`        | Nada. La estación no corre el plugin: es un daemon registrado como host con `captains.station=true`, y su unidad usa el CLI de `~/.local/share/captains`, no el checkout. |
-| Estación del PC (`pc-host.sh`)   | `~/.paseo-captains` del PC | Nada, por lo mismo. Para volver a correr `pc-host.sh`, hazlo desde `estacion/` de este repo.                                                                              |
+| Instalación                    | `PASEO_HOME`               | Qué hacer                                                                                                                                                                                                                                          |
+| ------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PC (Paseo de la máquina)       | `~/.paseo`                 | El corte de arriba con `H=~/.paseo`.                                                                                                                                                                                                               |
+| Flota `trabajo` (VM)           | `~/.paseo-fleet-trabajo`   | El corte de arriba con `H=~/.paseo-fleet-trabajo`. Después, las repeticiones de `fleet/install.sh` desde un clon de este repo ya actualizan con `plugin update`.                                                                                   |
+| Estación del PC (`pc-host.sh`) | `~/.paseo-captains` del PC | Nada. La estación no corre el plugin: es un daemon registrado como host con `captains.station=true`, y su unidad usa el CLI de `~/.local/share/captains`, no el checkout. Para volver a correr `pc-host.sh`, hazlo desde `estacion/` de este repo. |
 
 `fleet/install.sh` sobre una flota instalada desde el fork no hace el corte: intenta
 `plugin update` y se detiene porque el sha no está en el fork. Corta primero a mano.
