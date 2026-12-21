@@ -64,6 +64,11 @@ export function parseStationReport(text: string) {
   return reportSchema.parse(raw);
 }
 
+// A station Marinero's turn is the work the plugin last sent it: startStationTurn stamps turn_at.
+export function stationTurnKey(marinero: Marinero): string {
+  return `station:${marinero.turnAt ?? marinero.createdAt}`;
+}
+
 export class Stations {
   // Routed APIs belong to the SDK scope that opened them.
   private readonly apis = new WeakMap<PaseoApi, Map<string, Promise<PaseoApi>>>();
@@ -245,12 +250,22 @@ export class Stations {
     agentId: string,
     result: Finish | null,
   ): Promise<"done" | "running" | "not_started"> {
-    if (this.concluding.has(agentId)) return "done";
+    // An early "done" still records the turn: a Marinero that already reported is no longer
+    // trabajando, and its turn's tokens were lost. Every path keys the row by the station turn, so
+    // two conclusions of the same turn record it once.
+    if (this.concluding.has(agentId)) {
+      await this.recordOnly(paseo, agentId);
+      return "done";
+    }
     this.concluding.add(agentId);
     try {
       const state = await this.crew.state();
       const marinero = state.marinero(agentId);
-      if (!marinero?.serverId || marinero.status !== "trabajando") return "done";
+      if (!marinero?.serverId) return "done";
+      if (marinero.status !== "trabajando") {
+        await this.recordOnly(paseo, agentId);
+        return "done";
+      }
       const api = await this.api(paseo, marinero.serverId);
       const ref = api.agents.ref(agentId);
       const snapshot = result?.final ?? (await ref.refresh())?.agent ?? null;
@@ -263,7 +278,7 @@ export class Stations {
       }
       const finished = result ?? (await ref.waitForFinish(5_000));
       const text = finished.lastMessage ?? "";
-      await this.crew.recordTurn(api, agentId, snapshot.metadata ?? {});
+      await this.crew.recordTurn(api, agentId, snapshot.metadata ?? {}, stationTurnKey(marinero));
       await writeFile(
         path.join(marinero.bodegaDir, `turno-${new Date().toISOString().replace(/[:.]/g, "-")}.md`),
         `# Último mensaje del Marinero (estación ${marinero.serverId})\n\nEstado del agente: ${snapshot.status}\n\n${text}\n`,
@@ -276,6 +291,19 @@ export class Stations {
       return "done";
     } finally {
       this.concluding.delete(agentId);
+    }
+  }
+
+  private async recordOnly(paseo: PaseoApi, agentId: string) {
+    try {
+      const marinero = (await this.crew.state()).marinero(agentId);
+      if (!marinero?.serverId) return;
+      const api = await this.api(paseo, marinero.serverId);
+      const snapshot = (await api.agents.ref(agentId).refresh())?.agent ?? null;
+      if (!snapshot || snapshot.status === "running" || snapshot.status === "initializing") return;
+      await this.crew.recordTurn(api, agentId, snapshot.metadata ?? {}, stationTurnKey(marinero));
+    } catch (error) {
+      console.error(`[captains] estación: no se registró el turno de ${agentId}`, error);
     }
   }
 
