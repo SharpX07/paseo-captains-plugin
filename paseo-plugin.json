@@ -4,5 +4,6 @@
   "requirements": {
     "paseo": ">=0.19.2"
   },
-  "name": "Capitanes"
+  "name": "Capitanes",
+  "build": [["npm", "ci"]]
 }

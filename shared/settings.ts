@@ -47,6 +47,13 @@ const verificationSchema = z.object({
   ciTimeoutMinutes: z.number().positive().default(30),
 });
 
+// CAPTAINS_ROOT, or a harness folder in the home directory. Only the daemon's plugin process
+// resolves this: the client bundle may have no `process` (its values come from the daemon), and
+// there the default is a relative name, never a literal "~".
+const proc = typeof process === "undefined" ? undefined : process;
+const home = (proc?.getBuiltinModule?.("os") as { homedir(): string } | undefined)?.homedir();
+const DEFAULT_ROOT = proc?.env.CAPTAINS_ROOT || (home ? `${home}/harness` : "harness");
+
 // Fleets: one whole harness per host. With a name, a station must declare the same name in its
 // host metadata (captains.fleet) before a Marinero launches there.
 const fleetSchema = z.object({ name: z.string().min(1).optional() });
@@ -60,7 +67,7 @@ export const captainsSettings = defineSettings({
   scope: "host",
   version: 1,
   schema: z.object({
-    root: z.string().min(1).default("/var/harness"),
+    root: z.string().min(1).default(DEFAULT_ROOT),
     // Days the Bodega keeps the artifacts of a closed ticket.
     bodegaRetentionDays: z.number().int().positive().default(30),
     payment: z.enum(["subscription", "api"]).default("subscription"),

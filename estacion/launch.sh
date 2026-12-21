@@ -2,8 +2,9 @@
 # Boots estación microVM N: tap network with NAT, a read-only station drive with short-lived
 # credentials as environment variables, and Firecracker. Usage: launch.sh N "owner/repo ..."
 set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
 N=$1; REPOS=$2
-M=/var/harness/microvm; VM=$M/vm$N; mkdir -p "$VM"; chmod 700 "$VM"
+M=${CAPTAINS_STATE:-$HOME/harness}/microvm; VM=$M/vm$N; mkdir -p "$VM"; chmod 700 "$VM"
 TAP=tap-est$N; NET=172.16.$N; HOST_IP=$NET.1; GUEST_IP=$NET.2
 id -nG | grep -qw kvm || [ -w /dev/kvm ] || sudo chmod o+rw /dev/kvm
 if ! ip link show "$TAP" >/dev/null 2>&1; then
@@ -33,7 +34,7 @@ echo $! > "$VM/token.pid"
 {
   printf 'TOKEN_URL=http://%s:8787/credentials\n' "$HOST_IP"
   printf 'TOKEN_SECRET=%s\n' "$(cat "$VM/token-secret")"
-  printf 'GH_TOKEN=%s\n' "$(/usr/bin/gh auth token)"
+  printf 'GH_TOKEN=%s\n' "$(gh auth token)"
   printf 'PASEO_PASSWORD=%s\n' "$(cat "$VM/password")"
   printf 'STATION_REPOS="%s"\n' "$REPOS"
 } > "$DRIVE/station.env"

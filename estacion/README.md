@@ -3,7 +3,7 @@
 Una estación del harness Capitanes dentro de una microVM Firecracker. El plugin la trata como
 cualquier estación: un host conectado con `captains.station=true` (ver `../plugin/OVERVIEW.md`).
 
-- `build.sh` arma `/var/harness/microvm/rootfs.ext4` con el node, gh, Claude Code y CLI de Paseo
+- `build.sh` arma `$CAPTAINS_STATE/microvm/rootfs.ext4` (por defecto `~/harness`) con el node, gh, Claude Code y CLI de Paseo
   de esta máquina sobre Ubuntu 24.04, y baja Firecracker y el kernel de invitado.
 - `launch.sh N "dueño/repo ..."` arranca la VM N en `172.16.N.2`, con una red tap y NAT propias.
   Clona los repos en `/home/paseo/repos` la primera vez y arranca el daemon en el puerto 6767.
@@ -13,7 +13,7 @@ cualquier estación: un host conectado con `captains.station=true` (ver `../plug
 Para conectarla:
 
 ```bash
-paseo host add "tcp://172.16.N.2:6767?password=$(cat /var/harness/microvm/vmN/password)" \
+paseo host add "tcp://172.16.N.2:6767?password=$(cat ${CAPTAINS_STATE:-~/harness}/microvm/vmN/password)" \
   --label "estacion-vmN" --meta captains.station=true \
   --meta captains.root=/home/paseo/repos --meta captains.maxMarineros=6
 ```
@@ -45,9 +45,9 @@ máquina.
 captains/estacion/pc-host.sh pc 100.99.234.81 "SharpX07/harness-sandbox" 6
 ```
 
-Instala la misma versión del CLI de Paseo que este daemon en `~/.local/share/captains/paseo-cli` y clona los repos en `~/captains-repos`. Levanta un daemon propio como servicio de usuario `captains-station`, con home `~/.paseo-captains`, escuchando solo en la IP de la tailnet. Por último lo registra aquí con `captains.station=true`. No toca el Paseo que el PC ya tenga.
+Instala la misma versión del CLI de Paseo que este daemon en `~/.local/share/captains/paseo-cli-<versión>` (una carpeta por versión) y clona los repos en `~/captains-repos`. Levanta un daemon propio como servicio de usuario `captains-station`, con home `~/.paseo-captains`, escuchando solo en la IP de la tailnet. Por último lo registra aquí con `captains.station=true`. No toca el Paseo que el PC ya tenga.
 
-El PC usa sus propias sesiones de Claude Code y gh: no se copia ninguna credencial de esta VM. El script se detiene si falta alguna de las dos. La contraseña del daemon se guarda en `/var/harness/pc/<host>/password` y en `~/.paseo-captains/daemon.env` del PC, con modo 600, y viaja por stdin, nunca en la línea de comandos remota.
+El PC usa sus propias sesiones de Claude Code y gh: no se copia ninguna credencial de esta VM. El script se detiene si falta alguna de las dos. La contraseña del daemon se guarda en `$CAPTAINS_STATE/pc/<host>/password` y en `~/.paseo-captains/daemon.env` del PC, con modo 600, y viaja por stdin, nunca en la línea de comandos remota.
 
 systemd arranca con un PATH mínimo, así que el script escribe en `daemon.env` las carpetas de claude, gh, git y node. Sin eso el daemon reporta `Provider 'claude' is not available`.
 
