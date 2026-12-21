@@ -38,15 +38,8 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      # TODO(captains): client/settings-screen.tsx (22 errors), server/harness.ts (2) and
-      # server/github.ts (1) carry 25 lint errors carried over from the fork. They are excluded
-      # so CI stays green; fixing them and dropping these flags is a separate task.
       - name: Lint
-        run: >-
-          npm run lint --
-          --ignore-pattern client/settings-screen.tsx
-          --ignore-pattern server/harness.ts
-          --ignore-pattern server/github.ts
+        run: npm run lint
 
       - name: Check formatting
         run: npm run format:check
