@@ -137,6 +137,19 @@ const MIGRATIONS: string[] = [
   ALTER TABLE captains ADD COLUMN read_at TEXT;
   ALTER TABLE captains ADD COLUMN retired_at TEXT;
   `,
+  // diff_hash: fingerprint of the diffs a round inspected, so a rebase that leaves them as they
+  // were keeps the approval. captain_notes: news for a Capitán's next turn that must not wake it.
+  `
+  ALTER TABLE inspections ADD COLUMN diff_hash TEXT;
+  CREATE TABLE captain_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    captain_id TEXT NOT NULL REFERENCES captains(id),
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    delivered_at TEXT
+  );
+  CREATE INDEX captain_notes_pending ON captain_notes(captain_id) WHERE delivered_at IS NULL;
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -190,8 +203,15 @@ export interface Inspection {
   agentId: string | null;
   verdict: unknown;
   reportPath: string | null;
+  // Fingerprint of the diffs the round inspected; null before the Inspector ran.
+  diffHash: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CaptainNote {
+  id: number;
+  text: string;
 }
 
 export interface Pr {
@@ -367,6 +387,7 @@ function toInspection(row: Row): Inspection {
     agentId: strOrNull(row.agent_id),
     verdict: row.verdict_json ? JSON.parse(str(row.verdict_json)) : null,
     reportPath: strOrNull(row.report_path),
+    diffHash: strOrNull(row.diff_hash),
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
   };
@@ -869,6 +890,7 @@ export class State {
       agentId?: string | null;
       verdict?: unknown;
       reportPath?: string;
+      diffHash?: string;
     },
   ): Inspection | null {
     const current = this.inspection(id);
@@ -876,7 +898,7 @@ export class State {
     this.db
       .prepare(
         `UPDATE inspections SET status = ?, attempts = ?, heads_json = ?, agent_id = ?,
-          verdict_json = ?, report_path = ?, updated_at = ? WHERE id = ?`,
+          verdict_json = ?, report_path = ?, diff_hash = ?, updated_at = ? WHERE id = ?`,
       )
       .run(
         patch.status ?? current.status,
@@ -885,6 +907,7 @@ export class State {
         patch.agentId === undefined ? current.agentId : patch.agentId,
         JSON.stringify(patch.verdict === undefined ? current.verdict : patch.verdict),
         patch.reportPath ?? current.reportPath,
+        patch.diffHash ?? current.diffHash,
         now(),
         id,
       );
@@ -937,6 +960,34 @@ export class State {
     const at = now();
     const statement = this.db.prepare("UPDATE vigia_events SET delivered_at = ? WHERE id = ?");
     for (const id of ids) statement.run(at, id);
+  }
+
+  // Captain notes
+
+  insertCaptainNote(captainId: string, text: string): void {
+    this.db
+      .prepare("INSERT INTO captain_notes (captain_id, text, created_at) VALUES (?, ?, ?)")
+      .run(captainId, text, now());
+  }
+
+  // Marks a Capitán's pending notes delivered and returns them, oldest first. Taking them in one
+  // step keeps two deliveries from carrying the same note.
+  takeCaptainNotes(captainId: string): CaptainNote[] {
+    const rows = this.db
+      .prepare(
+        "SELECT id, text FROM captain_notes WHERE captain_id = ? AND delivered_at IS NULL ORDER BY id",
+      )
+      .all(captainId) as Row[];
+    const statement = this.db.prepare("UPDATE captain_notes SET delivered_at = ? WHERE id = ?");
+    const at = now();
+    for (const row of rows) statement.run(at, Number(row.id));
+    return rows.map((row) => ({ id: Number(row.id), text: str(row.text) }));
+  }
+
+  // Puts notes back after a delivery that failed.
+  returnCaptainNotes(ids: number[]): void {
+    const statement = this.db.prepare("UPDATE captain_notes SET delivered_at = NULL WHERE id = ?");
+    for (const id of ids) statement.run(id);
   }
 
   markCaptainWoken(captainId: string): void {
