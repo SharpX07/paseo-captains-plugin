@@ -6,6 +6,7 @@ import { searchFiles } from "./server/files";
 import { Crew, type PaseoApi } from "./server/crew";
 import { start } from "./server/harness";
 import { registerHooks } from "./server/hooks";
+import { Cards } from "./server/cards";
 import { Replies } from "./server/replies";
 import { stopMarinero } from "./server/stop";
 import { captainCrew, overview, usageHistory } from "./server/overview";
@@ -28,6 +29,7 @@ import {
   watchChatRpc,
   writeDraftRpc,
 } from "./shared/rpc";
+import { cardGetRpc, cardRespondRpc } from "./shared/cards";
 import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
 
@@ -71,7 +73,8 @@ export default function contribute(server: PluginServerContext) {
 
   const replies = new Replies({ settings: () => values, notifications: server.notifications });
   const vigia = crew.vigia;
-  const removeHooks = registerHooks(server, crew, vigia, remember, replies);
+  const cards = new Cards(async () => (await current).layout.root);
+  const removeHooks = registerHooks(server, crew, vigia, remember, replies, cards);
   crew
     .reconcileMergeAsks()
     .catch((error: unknown) => console.error("[captains] merge reconcile failed", error));
@@ -93,6 +96,11 @@ export default function contribute(server: PluginServerContext) {
     remember(context.paseo);
     await stopMarinero(crew, context.paseo, input.agentId);
     return { ok: true };
+  });
+  server.handle(cardGetRpc, async (input) => ({ card: await cards.get(input.id) }));
+  server.handle(cardRespondRpc, async (input, context) => {
+    remember(context.paseo);
+    return { card: await cards.respond(context.paseo, input.id, input.response) };
   });
   server.handle(watchChatRpc, async (input) => {
     replies.watch.report(input.id, input.visible);
