@@ -24,6 +24,7 @@ import { PendingAttachments, SentAttachments } from "./attachment-chips";
 import { CaptainPanel } from "./captain-panel";
 import type { OpenScreen } from "./captains";
 import { CommandMenu } from "./command-menu";
+import { CardView } from "./card-view";
 import { ChatControls } from "./chat-controls";
 import type { ContextUsage } from "./context-model";
 import { ContextMeter } from "./context-meter";
@@ -539,6 +540,8 @@ function ChatRowView({
           onOpenAgent={onOpenAgent}
         />
       );
+    case "card":
+      return <CardView colors={colors} cardId={row.cardId} />;
     case "message":
       return <Message styles={styles} colors={colors} row={row} look={look} />;
     case "event":

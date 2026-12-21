@@ -170,6 +170,20 @@ export function replyText(card: Card, response: CardResponse): string {
   return lines.join("\n");
 }
 
+/** One line of what was answered, for a card that is no longer pending. */
+export function answerSummary(card: Card): string {
+  const { spec, response } = card;
+  if (card.status === "dismissed" || !response) return "Descartada";
+  if (spec.kind === "confirm") {
+    return spec.actions.find((action) => action.id === response.action)?.label ?? response.action;
+  }
+  if (spec.kind === "choice") {
+    const chosen = spec.options.filter((option) => response.selected.includes(option.id));
+    return chosen.map((option) => option.label).join(", ");
+  }
+  return spec.kind === "draft" ? "Borrador aprobado" : "Respuestas enviadas";
+}
+
 /** The card a completed show_card call created, from its tool output. */
 export function cardIdOf(output: unknown): string | null {
   const text = typeof output === "string" ? output : JSON.stringify(output ?? "");

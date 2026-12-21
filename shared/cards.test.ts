@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  answerSummary,
   type Card,
   type CardSpec,
   CardSpecSchema,
@@ -99,4 +100,15 @@ test("cardIdOf: reads the id from the tool's output", () => {
     "c-0123456789abcdef01234567",
   );
   assert.equal(cardIdOf("nada"), null);
+});
+
+test("answerSummary: one line for an answered or dismissed card", () => {
+  const response = { action: "submit", values: {}, selected: ["dev"], text: "" };
+  assert.equal(answerSummary({ ...card(choice), status: "answered", response }), "develop");
+  assert.equal(
+    answerSummary({ ...card(confirm), status: "dismissed", response: null }),
+    "Descartada",
+  );
+  const yes = { ...response, action: "yes", selected: [] };
+  assert.equal(answerSummary({ ...card(confirm), status: "answered", response: yes }), "Sí");
 });

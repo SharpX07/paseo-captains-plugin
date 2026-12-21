@@ -32,6 +32,9 @@ decide desde el Buzón y es el único que ordena un merge.
   el daemon a través de su estación, con 4 s de plazo para leerlo.
   La lupa (o ⌘F/Ctrl+F) busca en el chat sin distinguir mayúsculas ni tildes, desde lo más nuevo;
   ↑ y Enter van a lo anterior y leen páginas más viejas cuando hace falta.
+  Cuando necesita una decisión, el Capitán muestra una tarjeta con `show_card` (confirmar, elegir,
+  formulario o borrador). La respondes en el chat; la respuesta le llega como mensaje y la tarjeta
+  queda cerrada con lo que elegiste. El plan de un permiso se despliega entero con «Ver todo el plan».
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por
