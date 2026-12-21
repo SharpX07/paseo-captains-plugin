@@ -1,12 +1,14 @@
 import { execFile } from "node:child_process";
-import { realpath } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
-// The files of a Capitán's repo that match what Miguel typed after `@` in its chat. Replaces the
+// The files of a Capitán's folder that match what Miguel typed after `@` in its chat. Replaces the
 // daemon's directory search Paseo's composer uses, which a plugin cannot reach. Read-only, and
-// never outside the repo: the list is what git knows of the working tree (so `.gitignore` applies
-// and `.git` is not in it), paths are relative, and a symlink that leads out of the repo is dropped.
+// never outside the folder: in a git checkout (a Capitán created when it still had a repo) the list
+// is what git knows of the working tree (so `.gitignore` applies and `.git` is not in it);
+// elsewhere it is the folder's own entries. Paths are relative, and a symlink that leads out of the
+// folder is dropped.
 
 const run = promisify(execFile);
 
@@ -22,8 +24,18 @@ export interface FileHit {
 // A listing of a big repo takes a moment; typing asks again every few keystrokes.
 const listings = new Map<string, { at: number; hits: Promise<FileHit[]> }>();
 
-async function list(repo: string): Promise<FileHit[]> {
-  const { stdout } = await run(
+// A Capitán's own folder is not a git repo: its entries, without git's ignore rules.
+async function listFolder(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"),
+    );
+}
+
+async function gitFiles(repo: string): Promise<string[] | null> {
+  const listed = await run(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
     {
@@ -31,8 +43,12 @@ async function list(repo: string): Promise<FileHit[]> {
       maxBuffer: 256 * 1024 * 1024,
       timeout: 15_000,
     },
-  );
-  const files = new Set(stdout.split("\0").filter((entry) => entry.length > 0));
+  ).catch(() => null);
+  return listed ? listed.stdout.split("\0").filter((entry) => entry.length > 0) : null;
+}
+
+async function list(repo: string): Promise<FileHit[]> {
+  const files = new Set((await gitFiles(repo)) ?? (await listFolder(repo)));
   const directories = new Set<string>();
   const hits: FileHit[] = [];
   for (const file of files) {
