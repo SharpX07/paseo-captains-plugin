@@ -11,6 +11,7 @@ import {
 import { Pressable, StyleSheet, type StyleProp, View, type ViewStyle } from "react-native";
 import type { Colors } from "./kit";
 import { errorText } from "./overview";
+import { canSpeak, speak, stopSpeaking, useSpeaking } from "./speech";
 import { hasFinePointer } from "./web";
 
 const COPIED_MS = 1_500;
@@ -51,8 +52,10 @@ export interface RowMessage {
   text: string;
 }
 
-/** Saving and quoting, for the open chat. Without it a row only copies. */
+/** Saving, quoting and reading aloud, for the open chat. Without it a row only copies. */
 export interface MessageActions {
+  /** The device voice the Capitán's replies are read with; null for the system's. */
+  voice: string | null;
   isSaved(message: RowMessage): boolean;
   toggleSaved(message: RowMessage): void;
   quote(message: RowMessage): void;
@@ -118,6 +121,34 @@ function CopyButton({ colors, text, shown }: { colors: Colors; text: string; sho
       active={copied}
       shown={shown}
       onPress={copy}
+    />
+  );
+}
+
+function ReadButton({
+  colors,
+  message,
+  voice,
+  shown,
+}: {
+  colors: Colors;
+  message: RowMessage;
+  voice: string | null;
+  shown: boolean;
+}) {
+  const speaking = useSpeaking(message.rowKey);
+  const read = useCallback(() => {
+    if (speaking) stopSpeaking();
+    else speak(message.rowKey, message.text, voice);
+  }, [speaking, message, voice]);
+  return (
+    <ActionButton
+      colors={colors}
+      label={speaking ? "Detener la lectura" : "Leer en voz alta"}
+      icon={speaking ? "Square" : "Volume2"}
+      active={speaking}
+      shown={shown || speaking}
+      onPress={read}
     />
   );
 }
@@ -190,6 +221,9 @@ export function CopyableRow({
               shown={shown}
               onPress={quote}
             />
+          ) : null}
+          {canSpeak && actions && message.from === "captain" ? (
+            <ReadButton colors={colors} message={message} voice={actions.voice} shown={shown} />
           ) : null}
         </>
       )}

@@ -40,6 +40,8 @@ import type { Colors } from "./kit";
 import { BookmarksPanel } from "./bookmarks-panel";
 import { CopyableRow, MessageActionsContext } from "./message-copy";
 import { useBookmarks } from "./use-bookmarks";
+import { useCaptainVoice } from "./speech";
+import { composerShortcut, runComposerShortcut } from "./composer-keys";
 import {
   type CaptainOverview,
   errorText,
@@ -787,11 +789,19 @@ function Composer({
         metaKey?: boolean;
       };
       if (menu.onKey(native.key, () => event.preventDefault())) return;
+      const mod = Boolean(native.ctrlKey || native.metaKey);
+      const shortcut =
+        Platform.OS === "web" && composerShortcut(native.key, Boolean(native.shiftKey), mod);
+      if (shortcut && agentId) {
+        event.preventDefault();
+        runComposerShortcut(agentId, shortcut);
+        return;
+      }
       if (Platform.OS !== "web" || native.key !== "Enter" || native.shiftKey) return;
       event.preventDefault();
-      submit(Boolean(native.ctrlKey || native.metaKey));
+      submit(mod);
     },
-    [submit, menu],
+    [submit, menu, agentId],
   );
   const hint = composerHint(running, permissionCount);
   return (
@@ -1230,6 +1240,8 @@ export function ChatScreen({
   const { data, error } = useOverview();
   usePublishGestures(data);
   const bookmarks = useBookmarks(params.id ?? "");
+  const { voice } = useCaptainVoice(params.id ?? "");
+  const actions = useMemo(() => ({ ...bookmarks.actions, voice }), [bookmarks.actions, voice]);
   const captain = data?.captains.find((item) => item.id === params.id);
   const look = useMemo(
     () => (captain && data ? lookFor(captain, data.asks) : null),
@@ -1246,7 +1258,7 @@ export function ChatScreen({
     );
   }
   return (
-    <MessageActionsContext.Provider value={bookmarks.actions}>
+    <MessageActionsContext.Provider value={actions}>
       <CaptainChat
         key={captain.id}
         bookmarks={bookmarks}
