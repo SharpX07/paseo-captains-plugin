@@ -4,13 +4,7 @@ import path from "node:path";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import type { CaptainsSettings } from "../shared/settings";
 import { commitFiles, seedFiles } from "./bitacora";
-import {
-  type Contract,
-  type ContractBody,
-  contractBodySchema,
-  diffContracts,
-  latestContract,
-} from "./contracts";
+import { amendmentNotice, type ContractBody, freezeNextContract } from "./contracts";
 import { prFacts } from "./github";
 import type { Started } from "./harness";
 import { Inspector, type Verdict } from "./inspector";
@@ -36,8 +30,6 @@ import type {
 } from "./state";
 
 export const MERGE_YES = "Mergear";
-export const CONTRACT_YES = "Aprobar";
-export const CONTRACT_NO = "Rechazar";
 export const MERGE_NO = "Todavía no";
 
 const CLOSED_STATUSES = new Set<string>(["hecho", "descartado"]);
@@ -50,6 +42,10 @@ export const CLOSE_HINT =
   "Para cerrarlo usa ticket_update con hecho o descartado; en keep pasa los Marineros que quieras conservar con su worktree. El resto se archiva y sus worktrees se liberan. Mientras no lo cierres, sus Marineros y worktrees se quedan como están.";
 
 export type PaseoApi = PluginHandlerContext["paseo"];
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
 
 function turnRole(captain: unknown, marinero: unknown, tagged: string | undefined) {
   if (captain) return "capitan";
@@ -172,7 +168,7 @@ export class Crew {
       labels: [],
       id: input.id,
       title: input.title,
-      body: `${input.body}\n\nDependency Request de ${input.from.id} para ${input.ticket.id}. Si cambia un contrato congelado, escala a Miguel.`,
+      body: `${input.body}\n\nDependency Request de ${input.from.id} para ${input.ticket.id}. Si cambia un contrato congelado, enmiéndalo con contract_amend.`,
       idempotencyKey: `dep:${input.ticket.id}:${input.id}`,
       source: `dep:${input.ticket.id}`,
     });
@@ -609,9 +605,6 @@ export class Crew {
         await this.decideRfc(paseo, closed, answer);
         return closed;
       }
-      if (pending.kind === "contrato" && pending.proposal) {
-        return this.answerAmendment(paseo, id, answer);
-      }
       if (pending.kind === "ruteo") return this.answerRouting(paseo, pending, answer);
     }
     const ask = state.closeAsk(id, "respondida", answer);
@@ -647,34 +640,6 @@ export class Crew {
     this.merger
       .advance(paseo, ticket.id)
       .catch((error: unknown) => console.error(`[captains] merge ${ticket.id} failed`, error));
-    return closed;
-  }
-
-  private async answerAmendment(paseo: PaseoApi, id: string, answer: string): Promise<Ask> {
-    const state = await this.state();
-    const closed = this.closeOrThrow(state, id, answer);
-    if (answer !== CONTRACT_YES) {
-      await this.deliverAsk(
-        paseo,
-        closed,
-        `[Buzón] Miguel no aprobó la enmienda (${id}): ${answer}. El contrato vigente no cambia.`,
-      );
-      return closed;
-    }
-    const captain = closed.captainId ? state.captain(closed.captainId) : null;
-    const proposal = closed.proposal as { body: unknown; reason: string };
-    if (!captain || !closed.ticketId) throw new CrewError("La enmienda no tiene Capitán o ticket");
-    const frozen = await this.freezeContract({
-      captain,
-      ticketId: closed.ticketId,
-      body: contractBodySchema.parse(proposal.body),
-      amendment: { ask: closed, reason: proposal.reason },
-    });
-    await this.deliverAsk(
-      paseo,
-      closed,
-      `[Buzón] Miguel aprobó la enmienda: ${frozen.relative} está congelado. Avisa a los Marineros afectados del cambio, o relánzalos, para que trabajen sobre v${frozen.version}.`,
-    );
     return closed;
   }
 
@@ -800,80 +765,70 @@ export class Crew {
     return { relative, head };
   }
 
-  // v1 is frozen freely. A later version only comes from an approved amendment ask, and it is
-  // exactly the body Miguel approved.
-  async freezeContract(input: {
-    captain: Captain;
-    ticketId: string;
-    body: ContractBody;
-    amendment: { ask: Ask; reason: string } | null;
-  }) {
+  // Freezes v1 of a ticket's contract.
+  async freezeContract(input: { captain: Captain; ticketId: string; body: ContractBody }) {
     const layout = await this.layout();
-    const previous = await latestContract(layout.bitacora, input.ticketId);
-    if (previous && !input.amendment) {
-      throw new CrewError(
-        `El contrato v${previous.version} de ${input.ticketId} ya está congelado. Para cambiarlo usa contract_propose: Miguel aprueba la versión nueva en el Buzón.`,
-      );
-    }
-    const version = (previous?.version ?? 0) + 1;
-    const contract: Contract = {
-      ticket: input.ticketId,
-      version,
-      captain: input.captain.id,
-      ...input.body,
-      amendments: [
-        ...(previous?.amendments ?? []),
-        ...(input.amendment
-          ? [
-              {
-                from: version - 1,
-                to: version,
-                ask: input.amendment.ask.id,
-                reason: input.amendment.reason,
-              },
-            ]
-          : []),
-      ],
-    };
-    const relative = `contracts/${input.ticketId}/contract.v${version}.json`;
-    const head = await commitFiles(
+    return freezeNextContract(
       layout.bitacora,
-      [{ relative, content: `${JSON.stringify(contract, null, 2)}\n` }],
-      input.amendment
-        ? `${input.captain.id}: enmienda ${relative} (aprobada en ${input.amendment.ask.id})`
-        : `${input.captain.id}: congela ${relative}`,
+      {
+        ticket: input.ticketId,
+        captain: input.captain.id,
+        body: input.body,
+        reason: null,
+        date: today(),
+      },
+      (files, message) => commitFiles(layout.bitacora, files, message),
     );
-    return { relative, version, head };
   }
 
-  async proposeContract(input: {
-    captain: Captain;
-    ticketId: string;
-    body: ContractBody;
-    reason: string;
-  }) {
+  // The Capitán decides an amendment on its own: the next version is frozen at once, logged in
+  // CHANGELOG.md, and the ticket's working Marineros hear about it. Idle ones are only listed, so
+  // the Capitán decides whether waking them is worth a turn.
+  async amendContract(
+    paseo: PaseoApi,
+    input: { captain: Captain; ticketId: string; body: ContractBody; reason: string },
+  ) {
     const layout = await this.layout();
+    const frozen = await freezeNextContract(
+      layout.bitacora,
+      {
+        ticket: input.ticketId,
+        captain: input.captain.id,
+        body: input.body,
+        reason: input.reason,
+        date: today(),
+      },
+      (files, message) => commitFiles(layout.bitacora, files, message),
+    );
+    const notice = amendmentNotice(input.ticketId, frozen.version, input.reason, frozen.diff);
+    const crew = await this.noticeMarineros(paseo, input.captain, input.ticketId, notice);
+    return { ...frozen, ...crew };
+  }
+
+  private async noticeMarineros(paseo: PaseoApi, captain: Captain, ticketId: string, text: string) {
     const state = await this.state();
-    const current = await latestContract(layout.bitacora, input.ticketId);
-    if (!current) throw new CrewError(`${input.ticketId} no tiene contrato: congela la v1`);
-    if (state.pendingAsk(input.ticketId, "contrato")) {
-      throw new CrewError(`Ya hay una enmienda de ${input.ticketId} esperando a Miguel`);
+    const notified: string[] = [];
+    const idle: string[] = [];
+    const failed: string[] = [];
+    for (const marinero of state.liveMarinerosOfTicket(ticketId)) {
+      if (marinero.captainId !== captain.id) continue;
+      if (marinero.status !== "trabajando") {
+        idle.push(marinero.agentId);
+        continue;
+      }
+      try {
+        if (marinero.serverId) {
+          await this.stations.send(paseo, captain, marinero.agentId, text);
+        } else {
+          await paseo.agents.ref(marinero.agentId).send(text, { activeTurnBehavior: "queue" });
+        }
+        notified.push(marinero.agentId);
+      } catch (error) {
+        console.error(`[captains] contract notice to ${marinero.agentId} failed`, error);
+        failed.push(marinero.agentId);
+      }
     }
-    const diff = diffContracts(current, input.body);
-    if (diff.length === 0) throw new CrewError("La propuesta es igual al contrato vigente");
-    return this.openAsk({
-      captain: input.captain,
-      ticketId: input.ticketId,
-      kind: "contrato",
-      question: `¿Apruebas el contrato v${current.version + 1} de ${input.ticketId}?`,
-      context: `${input.reason}\n\nCambios sobre v${current.version}:\n${diff.join("\n")}`,
-      options: [CONTRACT_YES, CONTRACT_NO],
-      recommendation: null,
-      defaultOption: null,
-      urgent: false,
-      expiresInMinutes: null,
-      proposal: { body: input.body, reason: input.reason },
-    });
+    return { notified, idle, failed };
   }
 
   // Flujo B

@@ -327,17 +327,17 @@ function inspectorPrompt(input: {
     contract.amendments.length === 0
       ? "ninguna"
       : contract.amendments
-          .map((item) => `v${item.from}→v${item.to} (${item.ask}): ${item.reason}`)
+          .map((item) => `v${item.from}→v${item.to} (${item.at ?? item.ask}): ${item.reason}`)
           .join("\n");
   const prSections = prs.map(
     (pr, index) =>
       `## PR #${pr.number} (${index + 1} de ${prs.length} en orden de merge): ${pr.title}\n${pr.head} → ${pr.base}\n\`\`\`diff\n${diffs[index]}\n\`\`\``,
   );
-  return `Eres el Inspector del harness Capitanes: un revisor independiente que no participó en escribir este código. Revisa el diff final contra el contrato vigente. No puedes editar ni ejecutar nada. Puedes leer archivos del repo y de la Bodega con Read, Grep y Glob si necesitas contexto. Responde solo con el JSON pedido, en español.
+  return `Eres el Inspector del harness Capitanes: un revisor independiente que no participó en escribir este código. Revisa el diff final contra el contrato vigente: la última versión congelada. El Capitán decide las enmiendas; las de abajo ya rigen. No puedes editar ni ejecutar nada. Puedes leer archivos del repo y de la Bodega con Read, Grep y Glob si necesitas contexto. Responde solo con el JSON pedido, en español.
 
 Apruebas solo si se cumplen las tres condiciones:
 1. Cada criterio de aceptación, interfaz y test del contrato se cumple; lista cada uno en "contrato".
-2. No hay código huérfano (sin uso ni test) ni desviaciones de diseño sin una enmienda aprobada.
+2. No hay código huérfano (sin uso ni test) ni desviaciones de diseño que el contrato vigente no recoja.
 3. Cada resultado que afirman los Marineros (tests que pasan, métricas, comportamiento) tiene respaldo en su evidencia o en el diff; lista cada afirmación en "evidencia". Marca material: true si la afirmación sostiene un criterio del contrato; una afirmación material sin respaldo rechaza la entrega. Las demás (detalles del commit, comentarios) van con material: false.
 
 Usa "bloqueante" para lo que rompe el contrato o fabrica resultados, "mayor" para bugs o desviaciones, "menor" para estilo. Con cualquier bloqueante o mayor el veredicto es rechazado.
@@ -359,7 +359,7 @@ ${ticket.body || "(sin descripción)"}
 \`\`\`json
 ${JSON.stringify({ scope: contract.scope, interfaces: contract.interfaces, acceptance: contract.acceptance, tests: contract.tests }, null, 2)}
 \`\`\`
-Enmiendas aprobadas: ${amendments}
+Enmiendas: ${amendments}
 
 # AGENTS.md del repo
 ${input.agents}

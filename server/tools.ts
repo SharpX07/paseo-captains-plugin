@@ -52,6 +52,61 @@ function bodyOf(input: {
 }
 const MESSAGE_CHARS = 1500;
 
+function amendmentReply(result: {
+  relative: string;
+  version: number;
+  notified: string[];
+  idle: string[];
+  failed: string[];
+}) {
+  const lines = [
+    `Congelado ${result.relative} (v${result.version}); el motivo y el diff quedan en el CHANGELOG.md del ticket.`,
+  ];
+  lines.push(
+    result.notified.length > 0
+      ? `Avisé a los Marineros que trabajan en el ticket: ${result.notified.join(", ")}.`
+      : "Ningún Marinero trabaja ahora en el ticket.",
+  );
+  if (result.idle.length > 0) {
+    lines.push(
+      `No avisé a los que están parados: ${result.idle.join(", ")}. Escríbeles o relánzalos si deben trabajar sobre v${result.version}.`,
+    );
+  }
+  if (result.failed.length > 0) {
+    lines.push(`No pude avisar a ${result.failed.join(", ")}: escríbeles tú.`);
+  }
+  return lines.join("\n");
+}
+
+function contractAmendTool(crew: Crew, name: "contract_amend" | "contract_propose") {
+  return defineAgentTool({
+    name,
+    title: "Enmendar contrato",
+    description:
+      "Congela al instante la versión siguiente del contrato de un ticket tuyo y anota el motivo y el diff en contracts/<ticket>/CHANGELOG.md. Pasa el contrato completo como queda. El harness avisa a los Marineros del ticket que están trabajando y te lista los parados.",
+    input: z.object({
+      ticket: z.string().min(1),
+      reason: z.string().min(1).describe("Por qué el contrato vigente no alcanza, en español"),
+      ...contractFields,
+    }),
+    async execute(input, { agent, paseo }) {
+      try {
+        const captain = await captainOf(crew, agent.id);
+        await requireOwnTicket(crew, captain.id, input.ticket);
+        const result = await crew.amendContract(paseo, {
+          captain,
+          ticketId: input.ticket,
+          body: bodyOf(input),
+          reason: input.reason,
+        });
+        return { text: amendmentReply(result) };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  });
+}
+
 function failure(error: unknown) {
   return { isError: true, text: error instanceof Error ? error.message : String(error) };
 }
@@ -127,7 +182,7 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
       name: "contract_freeze",
       title: "Congelar contrato",
       description:
-        "Congela la v1 del contrato de un ticket como contracts/<ticket>/contract.v1.json. Para cambiar un contrato congelado usa contract_propose.",
+        "Congela la v1 del contrato de un ticket como contracts/<ticket>/contract.v1.json y abre su CHANGELOG.md. Para cambiar un contrato congelado usa contract_amend.",
       input: z.object({ ticket: z.string().min(1), ...contractFields }),
       async execute(input, { agent }) {
         try {
@@ -137,7 +192,6 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
             captain,
             ticketId: input.ticket,
             body: bodyOf(input),
-            amendment: null,
           });
           return { text: `Congelado ${result.relative} (v${result.version})` };
         } catch (error) {
@@ -145,34 +199,10 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
         }
       },
     }),
-    defineAgentTool({
-      name: "contract_propose",
-      title: "Proponer enmienda de contrato",
-      description:
-        "Propone la versión siguiente del contrato de un ticket. Pasa el contrato completo como quedaría. Miguel ve el diff en el Buzón; si aprueba, el harness congela exactamente esto y te avisa. Termina el turno después.",
-      input: z.object({
-        ticket: z.string().min(1),
-        reason: z.string().min(1).describe("Por qué el contrato vigente no alcanza, en español"),
-        ...contractFields,
-      }),
-      async execute(input, { agent }) {
-        try {
-          const captain = await captainOf(crew, agent.id);
-          await requireOwnTicket(crew, captain.id, input.ticket);
-          const ask = await crew.proposeContract({
-            captain,
-            ticketId: input.ticket,
-            body: bodyOf(input),
-            reason: input.reason,
-          });
-          return {
-            text: `Enmienda en el Buzón (${ask.id}). Termina el turno; la respuesta te llegará.`,
-          };
-        } catch (error) {
-          return failure(error);
-        }
-      },
-    }),
+    contractAmendTool(crew, "contract_amend"),
+    // COMPAT(contract_propose): added with contract_amend, remove after 2027-03-01. Capitanes
+    // started before the rename still call the old name; it now amends at once too.
+    contractAmendTool(crew, "contract_propose"),
     defineAgentTool({
       name: "ask_human",
       title: "Preguntar a Miguel",
