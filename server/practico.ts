@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { CaptainsSettings } from "../shared/settings";
 import type { PaseoApi } from "./crew";
 import { extractJson } from "./json";
+import { providerFor } from "./profiles";
 import type { Captain, Ticket } from "./state";
 
 // The Práctico routes a ticket to one Capitán. Fixed rules first; a short-lived agent only for the
@@ -125,7 +126,7 @@ ${domains.join("\n\n")}`;
   const { practico } = settings.roles;
   const agent = await paseo.agents.create({
     config: {
-      provider: `${practico.provider}/${practico.model}`,
+      provider: providerFor(settings, "practico"),
       // It needs no tools. In Claude's "Always ask" a tool request stops the turn unanswered.
       ...(practico.provider === "claude" ? { modeId: "default" } : {}),
     },
