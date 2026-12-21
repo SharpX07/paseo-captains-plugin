@@ -35,7 +35,6 @@ test("no profile cuts the user's environment", async () => {
     assert.equal(patched[id].env?.ENABLE_CLAUDEAI_MCP_SERVERS, undefined, id);
   }
   assert.equal(patched[PROFILE_IDS.marinero].env, undefined);
-  assert.equal(patched[PROFILE_IDS.practico].env, undefined);
 });
 
 test("the Capitán gets the configured context window, by default 170K", async () => {
@@ -57,7 +56,7 @@ test("a null window leaves Claude Code's own", async () => {
 test("only the Inspector writes 5-minute cache entries", async () => {
   const { patched } = await profiles();
   assert.equal(patched[PROFILE_IDS.inspector].env?.FORCE_PROMPT_CACHING_5M, "1");
-  for (const id of [PROFILE_IDS.capitan, PROFILE_IDS.marinero, PROFILE_IDS.practico]) {
+  for (const id of [PROFILE_IDS.capitan, PROFILE_IDS.marinero]) {
     assert.equal(patched[id].env?.FORCE_PROMPT_CACHING_5M, undefined, id);
   }
 });
@@ -90,9 +89,14 @@ test("a station's Marinero profile is the daemon's one", async () => {
   assert.deepEqual(station[PROFILE_IDS.marinero], patched[PROFILE_IDS.marinero]);
 });
 
-test("the Práctico runs on its own profile", async () => {
-  const { settings } = await profiles();
-  assert.equal(providerFor(settings, "practico"), "captains-practico/claude-haiku-5-5");
+test("the Práctico has no profile of its own", async () => {
+  const { patched, settings } = await profiles();
+  assert.deepEqual(Object.keys(patched).sort(), [
+    PROFILE_IDS.capitan,
+    PROFILE_IDS.inspector,
+    PROFILE_IDS.marinero,
+  ]);
+  assert.equal(providerFor(settings, "capitan"), "captains-capitan/claude-opus-5-5");
 });
 
 test("an old settings file without contextWindowTokens gets the default", () => {

@@ -11,7 +11,6 @@ export const PROFILE_IDS = {
   capitan: "captains-capitan",
   marinero: "captains-marinero",
   inspector: "captains-inspector",
-  practico: "captains-practico",
 } as const;
 
 export type ProfileRole = keyof typeof PROFILE_IDS;
@@ -80,8 +79,7 @@ export function unattendedMode(provider: string): string | undefined {
   return UNATTENDED_MODE[provider];
 }
 
-// The Práctico's profile only names it in the provider list; the hooks leave its agents alone.
-export function roleForProvider(provider: string): Exclude<ProfileRole, "practico"> | null {
+export function roleForProvider(provider: string): ProfileRole | null {
   if (provider === PROFILE_IDS.capitan) return "capitan";
   if (provider === PROFILE_IDS.marinero) return "marinero";
   if (provider === PROFILE_IDS.inspector) return "inspector";
@@ -133,11 +131,6 @@ export async function ensureProfiles(paseo: PaseoApi, settings: CaptainsSettings
         ...claudeEnv(settings.roles.inspector.provider, INSPECTOR_ENV),
         disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...READ_ONLY],
         paseoTools: { disabledTools: MARINERO_PASEO_TOOLS_OFF },
-      },
-      [PROFILE_IDS.practico]: {
-        extends: settings.roles.practico.provider,
-        label: "Práctico (Capitanes)",
-        description: "Perfil del harness para el Práctico. Lo mantiene el plugin Capitanes.",
       },
     },
   });

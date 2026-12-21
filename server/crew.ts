@@ -447,7 +447,6 @@ export class Crew {
     let route = routeByRules(ticket, labels, captains);
     if (!route) {
       const layout = await this.layout();
-      await this.ensureProfiles(paseo);
       route = await routeWithPractico({
         paseo,
         settings: await this.deps.settings(),

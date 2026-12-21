@@ -46,7 +46,7 @@ decide desde el Buzón y es el único que ordena un merge.
   La estación usa sus propias credenciales de agente y de `gh`. Su evidencia son citas
   (comandos, commits, PR, CI) y no archivos de la Bodega. El presupuesto vale igual; la memoria,
   el disco y el límite de agentes de esta máquina no. Una estación puede ser una microVM Firecracker
-  en esta misma máquina: ver `captains/estacion` en el repo del harness.
+  en esta misma máquina: ver `estacion/` en este repo.
 - **Despertar.** Por defecto, el aviso nativo de Paseo. Con el modo Vigía, los resultados de rutina
   llegan agrupados y los fallos, bloqueos, cambios de contrato y permisos, al instante. Un latido
   despierta a un Capitán inactivo con tickets en curso. Un aviso que no pide nada, como la
@@ -89,25 +89,25 @@ El plugin usa `gh`, con la sesión de la máquina, para leer PRs, comentar la gu
 
 ## Perfiles
 
-El plugin mantiene un perfil de proveedor por rol (`captains-capitan`, `-marinero`, `-inspector`,
-`-practico`) en la configuración del daemon, y el del Marinero en cada estación. Cuando el rol corre
+El plugin mantiene un perfil de proveedor por rol (`captains-capitan`, `-marinero`, `-inspector`) en
+la configuración del daemon, y el del Marinero en cada estación. Cuando el rol corre
 en Claude Code, carga el entorno del usuario como cualquier agente (ajustes `user`, `project` y
 `local`, sus plugins y los conectores de claude.ai) y solo añade las variables de Claude Code que su
 rol necesita:
 
 - **Capitán.** Trabaja con una ventana de contexto de `roles.capitan.contextWindowTokens` (170 mil
-  por defecto; `null` deja la del modelo). Claude Code compacta 33 mil por debajo de la ventana, así
-  que compacta cerca de 137 mil en vez de cerca de 367 mil. No acepta ventanas de menos de 100 mil.
+  por defecto; `null` deja la del modelo). No acepta ventanas de menos de 100 mil.
+  La compactación del Capitán ocurre cerca de 137 mil, derivado de /context (ventana menos búfer).
 - **Inspector.** Escribe la caché a 5 minutos, que cuesta la mitad que la de 1 hora: su agente vive
   de 1 a 3 minutos.
 
 ## Instalar una flota
 
 Una flota es un harness completo en un host: daemon de Paseo propio, este plugin, Bitácora, Bodega,
-sqlite y credenciales propias. `captains/fleet/install.sh` la instala por SSH y se puede repetir:
+sqlite y credenciales propias. `fleet/install.sh` la instala por SSH y se puede repetir:
 
 ```bash
-captains/fleet/install.sh <ssh-host> <nombre> [--root RUTA] [--port PUERTO] [--ip IP] \
+fleet/install.sh <ssh-host> <nombre> [--root RUTA] [--port PUERTO] [--ip IP] \
   [--repos "dueño/repo ..."] [--plugin-ref REF]
 ```
 
@@ -117,7 +117,7 @@ captains/fleet/install.sh <ssh-host> <nombre> [--root RUTA] [--port PUERTO] [--i
   y `pluginsEnabled`. Escucha solo en una IP y el puerto (por defecto 6790): `--ip`, o la de tailnet
   del host, o loopback si el host SSH es `localhost`. La contraseña (modo 600) se crea en
   `$CAPTAINS_STATE/fleet/<nombre>/password` (por defecto `~/harness`) y viaja por stdin.
-- **Plugin:** `git:SharpX07/paseo-captains:captains/plugin` fijado a `--plugin-ref` (por defecto el
+- **Plugin:** `git:SharpX07/paseo-captains-plugin` fijado a `--plugin-ref` (por defecto el
   commit de este checkout, que debe estar en GitHub). El `build` de `paseo-plugin.json`
   (`npm ci`) corre en el host al instalar. `PLUGIN_SOURCE` cambia la fuente (forks, pruebas).
   Los ajustes iniciales (raíz, presupuesto, despertar y roles) se escriben en
@@ -127,7 +127,7 @@ captains/fleet/install.sh <ssh-host> <nombre> [--root RUTA] [--port PUERTO] [--i
   `captains.json` existen pero no son JSON válido, el instalador se detiene sin tocarlos.
 - **Flota:** los ajustes iniciales fijan `fleet.name=<nombre>`, así que (ver «Privacidad entre
   flotas») las estaciones de esa flota tienen que declarar `captains.fleet=<nombre>`. Con
-  `pc-host.sh` se pasa con `FLEET=<nombre> captains/estacion/pc-host.sh ...`.
+  `pc-host.sh` se pasa con `FLEET=<nombre> estacion/pc-host.sh ...`.
 - **Actualizar el ref:** si repites con otro `--plugin-ref`, el instalador lo compara con el
   revision de `plugin ls` y actualiza con `plugin update captains --ref REF --yes`. Si no puede,
   lo dice y sale con error; el plugin instalado no cambia.
@@ -136,12 +136,12 @@ captains/fleet/install.sh <ssh-host> <nombre> [--root RUTA] [--port PUERTO] [--i
 - **Variables:** `PASEO_VERSION` fija la versión del CLI (si no, la lee de `paseo --version`) y
   `SSH_OPTS` añade opciones a cada llamada ssh.
 - **Al terminar** imprime cómo agregar el host en la app, sin la contraseña.
-- **Desinstalar:** `captains/fleet/uninstall.sh <ssh-host> <nombre> [--purge-root]` (rechaza otras opciones) borra el servicio y
+- **Desinstalar:** `fleet/uninstall.sh <ssh-host> <nombre> [--purge-root]` (rechaza otras opciones) borra el servicio y
   el `PASEO_HOME`; la raíz queda salvo con `--purge-root`. Deja a propósito lo que comparte con
   otras flotas y con `pc-host.sh`: linger, el `credential.helper` global de git, los clones de
   `~/captains-repos` y las carpetas `paseo-cli-<versión>`.
 
-Los scripts de `captains/estacion` usan `CAPTAINS_STATE` (por defecto `~/harness`) y `uname -m`.
+Los scripts de `estacion/` usan `CAPTAINS_STATE` (por defecto `~/harness`) y `uname -m`.
 
 ## Privacidad entre flotas
 

@@ -4,12 +4,12 @@ import type { CaptainsStatus } from "../shared/status";
 import { bitacoraHead, ensureBitacora } from "./bitacora";
 import { State } from "./state";
 
-export type Layout = {
+export interface Layout {
   root: string;
   bitacora: string;
   bodega: string;
   stateFile: string;
-};
+}
 
 export function layoutFor(root: string): Layout {
   return {
@@ -20,11 +20,11 @@ export function layoutFor(root: string): Layout {
   };
 }
 
-export type Started = {
+export interface Started {
   layout: Layout;
   state: State | null;
   errors: Partial<Record<Part, string>>;
-};
+}
 type Part = "bitacora" | "bodega" | "state";
 
 function message(error: unknown): string {
