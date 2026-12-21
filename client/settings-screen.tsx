@@ -7,15 +7,73 @@ import {
   SettingsSection,
   SettingsSelect,
 } from "@getpaseo/plugin/client/ui";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { type CaptainsSettings, captainsSettings, ROLE_LABELS, ROLES } from "../shared/settings";
+import {
+  type CaptainsSettings,
+  captainsSettings,
+  ROLE_LABELS,
+  ROLES,
+  type Role,
+} from "../shared/settings";
 
 const MODE_UNITS: Record<CaptainsSettings["budget"]["mode"], string> = {
   tokens: "tokens",
   usd: "USD",
   runs: "ejecuciones",
 };
+
+const SCREEN_STYLE = { gap: 24 };
+const PAYMENT_OPTIONS = [
+  { label: "Suscripción", value: "subscription" },
+  { label: "API", value: "api" },
+];
+const MODE_OPTIONS = [
+  { label: "Tokens", value: "tokens" },
+  { label: "Dólares", value: "usd" },
+  { label: "Ejecuciones", value: "runs" },
+];
+const WAKE_OPTIONS = [
+  { label: "Aviso nativo de Paseo", value: "native" },
+  { label: "Vigía", value: "vigia" },
+];
+const INSPECTOR_OPTIONS = [
+  { label: "Activado", value: "on" },
+  { label: "Desactivado", value: "off" },
+];
+
+type Draft = CaptainsSettings | null;
+type RoleConfig = CaptainsSettings["roles"][Role];
+
+function RoleInputs({
+  role,
+  config,
+  onChange,
+}: {
+  role: Role;
+  config: RoleConfig;
+  onChange: (role: Role, patch: Partial<RoleConfig>) => void;
+}) {
+  const setProvider = useCallback(
+    (provider: string) => onChange(role, { provider }),
+    [onChange, role],
+  );
+  const setModel = useCallback((model: string) => onChange(role, { model }), [onChange, role]);
+  return (
+    <View>
+      <SettingsInput
+        label={`${ROLE_LABELS[role]} · proveedor`}
+        initialValue={config.provider}
+        onChangeText={setProvider}
+      />
+      <SettingsInput
+        label={`${ROLE_LABELS[role]} · modelo`}
+        initialValue={config.model}
+        onChangeText={setModel}
+      />
+    </View>
+  );
+}
 
 function parseLimit(text: string): number | null | undefined {
   const trimmed = text.trim();
@@ -26,7 +84,7 @@ function parseLimit(text: string): number | null | undefined {
 
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(captainsSettings);
-  const [draft, setDraft] = useState<CaptainsSettings | null>(null);
+  const [draft, setDraft] = useState<Draft>(null);
   const [revision, setRevision] = useState<string | null>(null);
   const [invalid, setInvalid] = useState<string | null>(null);
 
@@ -37,16 +95,115 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     }
   }, [settings, draft]);
 
+  const styles = useMemo(
+    () => ({
+      muted: { color: theme.colors.foregroundMuted },
+      danger: { color: theme.colors.statusDanger },
+    }),
+    [theme.colors.foregroundMuted, theme.colors.statusDanger],
+  );
+
+  const setBudget = useCallback(
+    (patch: Partial<CaptainsSettings["budget"]>) =>
+      setDraft((current) => current && { ...current, budget: { ...current.budget, ...patch } }),
+    [],
+  );
+  const setWake = useCallback(
+    (patch: Partial<CaptainsSettings["wake"]>) =>
+      setDraft((current) => current && { ...current, wake: { ...current.wake, ...patch } }),
+    [],
+  );
+  const setVerification = useCallback(
+    (patch: Partial<CaptainsSettings["verification"]>) =>
+      setDraft(
+        (current) => current && { ...current, verification: { ...current.verification, ...patch } },
+      ),
+    [],
+  );
+
+  const handlers = useMemo(() => {
+    const checked =
+      (message: string, valid: (value: number) => boolean, apply: (value: number) => void) =>
+      (text: string) => {
+        const value = Number(text.trim());
+        if (!valid(value)) {
+          setInvalid(message);
+          return;
+        }
+        setInvalid(null);
+        apply(value);
+      };
+    const integerFrom = (min: number) => (value: number) => Number.isInteger(value) && value >= min;
+    return {
+      payment: (payment: CaptainsSettings["payment"]) =>
+        setDraft((current) => current && { ...current, payment }),
+      mode: (mode: CaptainsSettings["budget"]["mode"]) => setBudget({ mode }),
+      wakeMode: (mode: CaptainsSettings["wake"]["mode"]) => setWake({ mode }),
+      inspector: (value: string) => setVerification({ inspector: value === "on" }),
+      root: (root: string) => setDraft((current) => current && { ...current, root: root.trim() }),
+      allowedModels: (text: string) =>
+        setBudget({
+          allowedModels: text
+            .split(",")
+            .map((model) => model.trim())
+            .filter(Boolean),
+        }),
+      agents: checked("Agentes a la vez: escribe un entero mayor que 0", integerFrom(1), (value) =>
+        setBudget({ maxConcurrentAgents: value }),
+      ),
+      memory: checked(
+        "Memoria libre mínima: escribe un entero de 0 o más",
+        integerFrom(0),
+        (value) => setBudget({ minFreeMemoryMb: value }),
+      ),
+      disk: checked(
+        "Disco libre mínimo: escribe un número de 0 o más",
+        (value) => Number.isFinite(value) && value >= 0,
+        (value) => setBudget({ minFreeDiskGb: value }),
+      ),
+      retention: checked(
+        "Días de la Bodega: escribe un entero mayor que 0",
+        integerFrom(1),
+        (value) => setDraft((current) => current && { ...current, bodegaRetentionDays: value }),
+      ),
+      prLines: checked(
+        "Líneas máximas por PR: escribe un entero mayor que 0",
+        integerFrom(1),
+        (value) => setVerification({ maxPrLines: value }),
+      ),
+      ciTimeout: checked(
+        "Espera máxima de la CI: escribe un número mayor que 0",
+        (value) => Number.isFinite(value) && value > 0,
+        (value) => setVerification({ ciTimeoutMinutes: value }),
+      ),
+    };
+  }, [setBudget, setWake, setVerification]);
+  const setRole = useCallback(
+    (role: Role, patch: Partial<RoleConfig>) =>
+      setDraft(
+        (current) =>
+          current && {
+            ...current,
+            roles: { ...current.roles, [role]: { ...current.roles[role], ...patch } },
+          },
+      ),
+    [],
+  );
+  const save = useCallback(async () => {
+    if (revision === null || draft === null) return;
+    if (await settings.save(draft, revision)) {
+      setDraft(null);
+    }
+  }, [settings, draft, revision]);
+
   if (settings.status === "loading" || draft === null) {
-    return <Text style={{ color: theme.colors.foregroundMuted }}>Cargando…</Text>;
+    return <Text style={styles.muted}>Cargando…</Text>;
   }
   if (settings.status === "invalid" || settings.status === "error") {
-    return <Text style={{ color: theme.colors.statusDanger }}>{String(settings.error)}</Text>;
+    return <Text style={styles.danger}>{String(settings.error)}</Text>;
   }
 
   const unit = MODE_UNITS[draft.budget.mode];
-  const setBudget = (patch: Partial<CaptainsSettings["budget"]>) =>
-    setDraft({ ...draft, budget: { ...draft.budget, ...patch } });
   const setLimit = (key: "perCaptainPerDay" | "perDay") => (text: string) => {
     const value = parseLimit(text);
     if (value === undefined) {
@@ -57,8 +214,6 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     setBudget({ [key]: value });
   };
 
-  const setWake = (patch: Partial<CaptainsSettings["wake"]>) =>
-    setDraft({ ...draft, wake: { ...draft.wake, ...patch } });
   const setWakeNumber =
     (key: "batchSize" | "windowMinutes" | "heartbeatMinutes", integer: boolean) =>
     (text: string) => {
@@ -72,28 +227,21 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     };
 
   return (
-    <View style={{ gap: 24 }}>
+    <View style={SCREEN_STYLE}>
       <SettingsSection title="Presupuesto">
         <SettingsCard>
           <SettingsSelect
             label="Forma de pago"
             value={draft.payment}
-            options={[
-              { label: "Suscripción", value: "subscription" },
-              { label: "API", value: "api" },
-            ]}
-            onValueChange={(payment) => setDraft({ ...draft, payment })}
+            options={PAYMENT_OPTIONS}
+            onValueChange={handlers.payment}
           />
           <SettingsSelect
             label="Modo"
             hint="La unidad de los límites"
             value={draft.budget.mode}
-            options={[
-              { label: "Tokens", value: "tokens" },
-              { label: "Dólares", value: "usd" },
-              { label: "Ejecuciones", value: "runs" },
-            ]}
-            onValueChange={(mode) => setBudget({ mode })}
+            options={MODE_OPTIONS}
+            onValueChange={handlers.mode}
           />
           <SettingsInput
             label={`Por Capitán y día (${unit})`}
@@ -110,68 +258,29 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           <SettingsInput
             label="Agentes a la vez"
             initialValue={String(draft.budget.maxConcurrentAgents)}
-            onChangeText={(text) => {
-              const value = Number(text.trim());
-              if (!Number.isInteger(value) || value < 1) {
-                setInvalid("Agentes a la vez: escribe un entero mayor que 0");
-                return;
-              }
-              setInvalid(null);
-              setBudget({ maxConcurrentAgents: value });
-            }}
+            onChangeText={handlers.agents}
           />
           <SettingsInput
             label="Memoria libre mínima (MB)"
             hint="La Capitanía no lanza Marineros por debajo de esto"
             initialValue={String(draft.budget.minFreeMemoryMb)}
-            onChangeText={(text) => {
-              const value = Number(text.trim());
-              if (!Number.isInteger(value) || value < 0) {
-                setInvalid("Memoria libre mínima: escribe un entero de 0 o más");
-                return;
-              }
-              setInvalid(null);
-              setBudget({ minFreeMemoryMb: value });
-            }}
+            onChangeText={handlers.memory}
           />
           <SettingsInput
             label="Disco libre mínimo (GB)"
             initialValue={String(draft.budget.minFreeDiskGb)}
-            onChangeText={(text) => {
-              const value = Number(text.trim());
-              if (!Number.isFinite(value) || value < 0) {
-                setInvalid("Disco libre mínimo: escribe un número de 0 o más");
-                return;
-              }
-              setInvalid(null);
-              setBudget({ minFreeDiskGb: value });
-            }}
+            onChangeText={handlers.disk}
           />
           <SettingsInput
             label="Días que la Bodega guarda un ticket cerrado"
             initialValue={String(draft.bodegaRetentionDays)}
-            onChangeText={(text) => {
-              const value = Number(text.trim());
-              if (!Number.isInteger(value) || value < 1) {
-                setInvalid("Días de la Bodega: escribe un entero mayor que 0");
-                return;
-              }
-              setInvalid(null);
-              setDraft({ ...draft, bodegaRetentionDays: value });
-            }}
+            onChangeText={handlers.retention}
           />
           <SettingsInput
             label="Modelos permitidos para Marineros"
             hint="Separados por comas. Vacío: cualquiera"
             initialValue={draft.budget.allowedModels.join(", ")}
-            onChangeText={(text) =>
-              setBudget({
-                allowedModels: text
-                  .split(",")
-                  .map((model) => model.trim())
-                  .filter(Boolean),
-              })
-            }
+            onChangeText={handlers.allowedModels}
           />
         </SettingsCard>
       </SettingsSection>
@@ -182,11 +291,8 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             label="Modo"
             hint="Vigía: agrupa los resultados de rutina y despierta al instante ante fallos, bloqueos, cambios de contrato y permisos"
             value={draft.wake.mode}
-            options={[
-              { label: "Aviso nativo de Paseo", value: "native" },
-              { label: "Vigía", value: "vigia" },
-            ]}
-            onValueChange={(mode) => setWake({ mode })}
+            options={WAKE_OPTIONS}
+            onValueChange={handlers.wakeMode}
           />
           {draft.wake.mode === "vigia" ? (
             <>
@@ -217,46 +323,19 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             label="Inspector"
             hint="Revisa cada entrega con contexto limpio antes de pedir la orden de merge"
             value={draft.verification.inspector ? "on" : "off"}
-            options={[
-              { label: "Activado", value: "on" },
-              { label: "Desactivado", value: "off" },
-            ]}
-            onValueChange={(value) =>
-              setDraft({
-                ...draft,
-                verification: { ...draft.verification, inspector: value === "on" },
-              })
-            }
+            options={INSPECTOR_OPTIONS}
+            onValueChange={handlers.inspector}
           />
           <SettingsInput
             label="Líneas máximas por PR"
             hint="Sin contar lockfiles ni snapshots"
             initialValue={String(draft.verification.maxPrLines)}
-            onChangeText={(text) => {
-              const value = Number(text.trim());
-              if (!Number.isInteger(value) || value < 1) {
-                setInvalid("Líneas máximas por PR: escribe un entero mayor que 0");
-                return;
-              }
-              setInvalid(null);
-              setDraft({ ...draft, verification: { ...draft.verification, maxPrLines: value } });
-            }}
+            onChangeText={handlers.prLines}
           />
           <SettingsInput
             label="Espera máxima de la CI (minutos)"
             initialValue={String(draft.verification.ciTimeoutMinutes)}
-            onChangeText={(text) => {
-              const value = Number(text.trim());
-              if (!Number.isFinite(value) || value <= 0) {
-                setInvalid("Espera máxima de la CI: escribe un número mayor que 0");
-                return;
-              }
-              setInvalid(null);
-              setDraft({
-                ...draft,
-                verification: { ...draft.verification, ciTimeoutMinutes: value },
-              });
-            }}
+            onChangeText={handlers.ciTimeout}
           />
         </SettingsCard>
       </SettingsSection>
@@ -264,28 +343,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       <SettingsSection title="Proveedor y modelo por rol">
         <SettingsCard>
           {ROLES.map((role) => (
-            <View key={role}>
-              <SettingsInput
-                label={`${ROLE_LABELS[role]} · proveedor`}
-                initialValue={draft.roles[role].provider}
-                onChangeText={(provider) =>
-                  setDraft({
-                    ...draft,
-                    roles: { ...draft.roles, [role]: { ...draft.roles[role], provider } },
-                  })
-                }
-              />
-              <SettingsInput
-                label={`${ROLE_LABELS[role]} · modelo`}
-                initialValue={draft.roles[role].model}
-                onChangeText={(model) =>
-                  setDraft({
-                    ...draft,
-                    roles: { ...draft.roles, [role]: { ...draft.roles[role], model } },
-                  })
-                }
-              />
-            </View>
+            <RoleInputs key={role} role={role} config={draft.roles[role]} onChange={setRole} />
           ))}
         </SettingsCard>
       </SettingsSection>
@@ -296,7 +354,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             label="Raíz del harness"
             hint="Bitácora en kb/, Bodega en artifacts/, estado en state/"
             initialValue={draft.root}
-            onChangeText={(root) => setDraft({ ...draft, root: root.trim() })}
+            onChangeText={handlers.root}
           />
         </SettingsCard>
       </SettingsSection>
@@ -307,12 +365,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
           error={invalid ?? (settings.saveError ? String(settings.saveError) : null)}
           actionLabel={settings.saving ? "Guardando…" : "Guardar"}
           disabled={invalid !== null || settings.saving || revision === null}
-          onPress={async () => {
-            if (revision === null) return;
-            if (await settings.save(draft, revision)) {
-              setDraft(null);
-            }
-          }}
+          onPress={save}
         />
       </SettingsCard>
     </View>
