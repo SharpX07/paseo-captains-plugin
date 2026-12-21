@@ -1,3 +1,4 @@
+import { cardIdOf } from "../shared/cards";
 import { splitHarnessMessage } from "../shared/messages";
 
 // The slice of a timeline entry the chat reads. Kept structural so it matches the client's types.
@@ -33,6 +34,8 @@ export type ChatRow =
       detail: string | null;
       at: string;
     }
+  // A card the Capitán showed with show_card; the screen reads it from the daemon by id.
+  | { kind: "card"; key: string; cardId: string; at: string }
   | { kind: "time"; key: string; at: string }
   | { kind: "error"; key: string; text: string };
 
@@ -160,6 +163,10 @@ function rowFor(entry: ChatEntry): ChatRow | null {
       if (LAUNCH_TOOLS.has(toolName(item))) return launchRow(entry, key);
       if (SEND_TOOLS.has(toolName(item))) return assignedRow(entry, key);
       if (item.name === "agent_finished") return finishedRow(entry, key);
+      if (toolName(item) === "show_card" && item.status === "completed") {
+        const cardId = cardIdOf(record(item.detail).output ?? item.detail);
+        if (cardId) return { kind: "card", key, cardId, at: entry.timestamp };
+      }
       return {
         kind: "tools",
         key,
@@ -198,7 +205,12 @@ export function buildChat(entries: readonly ChatEntry[], pending: readonly Pendi
       previous.running ||= row.running;
       return;
     }
-    if (row.kind === "message" || row.kind === "event" || row.kind === "crew") {
+    if (
+      row.kind === "message" ||
+      row.kind === "event" ||
+      row.kind === "crew" ||
+      row.kind === "card"
+    ) {
       if (needsTime(lastAt, row.at)) rows.push({ kind: "time", key: `t${row.key}`, at: row.at });
       lastAt = row.at;
     }

@@ -80,6 +80,9 @@ export function PermissionCard({
     },
     [onRespond, permission.id, toast],
   );
+  // A long plan opens in full with «Ver todo», as Paseo's PlanCard expands.
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useCallback(() => setExpanded((value) => !value), []);
   const plan = planOf(permission);
   const summary = plan ? undefined : summaryOf(permission);
   const title =
@@ -89,9 +92,14 @@ export function PermissionCard({
       <Text style={styles.title}>{title}</Text>
       {permission.description ? <Text style={styles.hint}>{permission.description}</Text> : null}
       {plan ? (
-        <ScrollView style={styles.plan} nestedScrollEnabled>
+        <ScrollView style={expanded ? styles.planOpen : styles.plan} nestedScrollEnabled>
           <Markdown>{plan}</Markdown>
         </ScrollView>
+      ) : null}
+      {plan ? (
+        <Pressable accessibilityRole="button" onPress={toggle}>
+          <Text style={styles.toggle}>{expanded ? "Contraer el plan" : "Ver todo el plan"}</Text>
+        </Pressable>
       ) : null}
       {summary ? (
         <Text style={styles.summary} numberOfLines={6}>
@@ -136,6 +144,8 @@ function buildStyles(c: Colors) {
       borderWidth: 1,
       borderColor: c.border,
     },
+    planOpen: { padding: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border },
+    toggle: { color: c.accent, fontSize: 12, fontWeight: "500" },
     summary: { color: c.foreground, fontSize: 12, fontFamily: "monospace", lineHeight: 17 },
     actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 },
     primary: { ...button, backgroundColor: c.accent },
