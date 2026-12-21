@@ -42,7 +42,7 @@ máquina.
 `pc-host.sh` convierte una máquina a la que esta VM llega por SSH en una estación:
 
 ```bash
-captains/estacion/pc-host.sh pc 100.99.234.81 "SharpX07/harness-sandbox" 6
+estacion/pc-host.sh pc 100.99.234.81 "SharpX07/harness-sandbox" 6
 ```
 
 Instala la misma versión del CLI de Paseo que este daemon en `~/.local/share/captains/paseo-cli-<versión>` (una carpeta por versión) y clona los repos en `~/captains-repos`. Levanta un daemon propio como servicio de usuario `captains-station`, con home `~/.paseo-captains`, escuchando solo en la IP de la tailnet. Por último lo registra aquí con `captains.station=true`. No toca el Paseo que el PC ya tenga.
