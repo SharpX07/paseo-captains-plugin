@@ -29,6 +29,7 @@ import {
   useMarkRead,
   useOverview,
 } from "./overview";
+import { composerHint, resolveSendBehavior, type SendBehavior, sendLabel } from "./send-behavior";
 import { type ChatPermission, useChat } from "./use-chat";
 
 const AVATAR = 30;
@@ -207,6 +208,18 @@ function buildStyles(c: Colors) {
       borderWidth: 1,
       borderColor: c.border,
     },
+    composerHint: { color: c.foregroundMuted, fontSize: 12, lineHeight: 16 },
+    composerWarning: { color: c.statusWarning, fontSize: 12, lineHeight: 16 },
+    queueButton: {
+      height: 32,
+      paddingHorizontal: 12,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: c.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    queueText: { color: c.foreground, fontSize: 13, fontWeight: "600" },
     composerFooter: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: -6 },
     permission: {
       marginTop: 14,
@@ -601,39 +614,58 @@ function Composer({
   colors,
   name,
   agentId,
+  running,
+  permissionCount,
   onSend,
 }: {
   styles: Styles;
   colors: Colors;
   name: string;
   agentId: string | null;
-  onSend: (text: string) => Promise<void>;
+  running: boolean;
+  permissionCount: number;
+  onSend: (text: string, behavior: SendBehavior) => Promise<void>;
 }) {
   const toast = useToast();
   const [draft, setDraft] = useState("");
   const ready = draft.trim().length > 0;
-  const submit = useCallback(() => {
-    const text = draft.trim();
-    if (!text) return;
-    setDraft("");
-    onSend(text).catch((error: unknown) => {
-      setDraft(text);
-      toast.show(errorText(error), { variant: "error" });
-    });
-  }, [draft, onSend, toast]);
-  // Enter sends on a keyboard; Shift+Enter keeps the newline.
+  const submit = useCallback(
+    (alternate: boolean) => {
+      const text = draft.trim();
+      if (!text) return;
+      setDraft("");
+      onSend(text, resolveSendBehavior(running, alternate)).catch((error: unknown) => {
+        setDraft(text);
+        toast.show(errorText(error), { variant: "error" });
+      });
+    },
+    [draft, running, onSend, toast],
+  );
+  const send = useCallback(() => submit(false), [submit]);
+  const queue = useCallback(() => submit(true), [submit]);
+  // Enter sends on a keyboard; Shift+Enter keeps the newline; Ctrl/Cmd+Enter queues.
   const onKeyPress = useCallback(
     (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
-      const native = event.nativeEvent as TextInputKeyPressEventData & { shiftKey?: boolean };
+      const native = event.nativeEvent as TextInputKeyPressEventData & {
+        shiftKey?: boolean;
+        ctrlKey?: boolean;
+        metaKey?: boolean;
+      };
       if (Platform.OS !== "web" || native.key !== "Enter" || native.shiftKey) return;
       event.preventDefault();
-      submit();
+      submit(Boolean(native.ctrlKey || native.metaKey));
     },
     [submit],
   );
+  const hint = composerHint(running, permissionCount);
   return (
     <View style={styles.composerBar}>
       <View style={styles.composer}>
+        {hint ? (
+          <Text style={permissionCount > 0 ? styles.composerWarning : styles.composerHint}>
+            {hint}
+          </Text>
+        ) : null}
         <TextInput
           accessibilityLabel={`Mensaje para ${name}`}
           value={draft}
@@ -650,11 +682,22 @@ function Composer({
           ) : (
             <View style={styles.scroll} />
           )}
+          {running && ready ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Encolar"
+              onPress={queue}
+              style={styles.queueButton}
+            >
+              <Text style={styles.queueText}>Encolar</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Enviar"
+            accessibilityLabel={sendLabel(running)}
             disabled={!ready}
-            onPress={submit}
+            onPress={send}
+            onLongPress={running ? queue : undefined}
             style={ready ? styles.send : styles.sendDisabled}
           >
             <Icon
@@ -919,6 +962,8 @@ function CaptainChat({
           colors={colors}
           name={shortName(captain.id)}
           agentId={agentId}
+          running={chat.running}
+          permissionCount={chat.permissions.length}
           onSend={chat.send}
         />
       </KeyboardAvoidingView>

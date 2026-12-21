@@ -1,6 +1,7 @@
 import { usePaseo } from "@getpaseo/plugin/client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildChat, type ChatEntry, type PendingMessage, settlePending } from "./chat-model";
+import type { SendBehavior } from "./send-behavior";
 
 const TAIL = 200;
 const NO_PERMISSIONS: ChatPermission[] = [];
@@ -104,12 +105,12 @@ export function useChat(agentId: string | null) {
   }, [paseo, agentId]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, behavior: SendBehavior = "queue") => {
       if (!agentId) return;
       const message = { key: `p${Date.now()}`, text, at: new Date().toISOString() };
       setPending((current) => current.concat(message));
       try {
-        await paseo.agents.ref(agentId).send(text, { activeTurnBehavior: "queue" });
+        await paseo.agents.ref(agentId).send(text, { activeTurnBehavior: behavior });
       } catch (caught) {
         setPending((current) => current.filter((item) => item.key !== message.key));
         throw caught;
