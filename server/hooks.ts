@@ -1,7 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { admitMarinero, admitModel, hostResources } from "./capitania";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
-import { PROFILE_IDS, roleForProvider, unattendedMode } from "./profiles";
+import { PROFILE_IDS, resolveUnattendedMode, roleForProvider } from "./profiles";
 import { marineroPrompt } from "./prompts";
 import { captainTools, marineroTools } from "./tools";
 import type { Vigia } from "./vigia";
@@ -39,7 +39,7 @@ export function registerHooks(
         const admission = admitModel(settings, request.config.model ?? undefined);
         if (!admission.ok) throw new CrewError(admission.reason ?? "Modelo no permitido");
       }
-      const mode = unattendedMode(settings.roles[role].provider);
+      const mode = await resolveUnattendedMode(paseo, settings.roles[role].provider);
       return {
         ...request,
         config: mode ? { ...request.config, modeId: mode } : request.config,
@@ -67,7 +67,7 @@ export function registerHooks(
           ...request,
           appendSystemPrompt: [
             ...(request.appendSystemPrompt ?? []),
-            await crew.captainPromptFor(captain),
+            await crew.captainPromptFor(captain, paseo),
           ],
           tools: [...request.tools, ...captainTools(crew)],
         };

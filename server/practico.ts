@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { CaptainsSettings } from "../shared/settings";
 import type { PaseoApi } from "./crew";
 import { extractJson } from "./json";
+import { resolveAttendedMode } from "./profiles";
 import type { Captain, Ticket } from "./state";
 
 // The Práctico routes a ticket to one Capitán. Fixed rules first; a short-lived agent only for the
@@ -123,11 +124,12 @@ ${ticket.body || "(sin descripción)"}
 # Capitanes
 ${domains.join("\n\n")}`;
   const { practico } = settings.roles;
+  // It needs no tools: in an asking mode a tool request stops the turn unanswered.
+  const modeId = await resolveAttendedMode(paseo, practico.provider);
   const agent = await paseo.agents.create({
     config: {
       provider: `${practico.provider}/${practico.model}`,
-      // It needs no tools. In Claude's "Always ask" a tool request stops the turn unanswered.
-      ...(practico.provider === "claude" ? { modeId: "default" } : {}),
+      ...(modeId ? { modeId } : {}),
     },
     cwd: bitacora,
     title: `Práctico ${ticket.id}`,

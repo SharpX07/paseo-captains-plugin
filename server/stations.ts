@@ -5,7 +5,7 @@ import { FLEET_KEY, serverIdAllowed, stationFleetError } from "../shared/fleet";
 import { admitMarinero, admitModel } from "./capitania";
 import type { Crew, PaseoApi } from "./crew";
 import { extractJson } from "./json";
-import { ensureStationProfile, providerFor, unattendedMode } from "./profiles";
+import { ensureStationProfile, providerFor, resolveUnattendedMode } from "./profiles";
 import { stationMarineroPrompt } from "./prompts";
 import type { Captain, Marinero, MarineroStatus, VigiaKind } from "./state";
 import { VIGIA_LABELS } from "./vigia";
@@ -165,7 +165,7 @@ export class Stations {
       await ensureStationProfile(api, settings);
       this.profiled.set(station.serverId, key);
     }
-    const mode = unattendedMode(settings.roles.marinero.provider);
+    const mode = await resolveUnattendedMode(api, settings.roles.marinero.provider);
     const agent = await api.agents.create({
       config: {
         provider: providerFor(settings, "marinero", model),

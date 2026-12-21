@@ -12,7 +12,7 @@ import { endTicket, releaseCrew } from "./cleanup";
 import { Merger } from "./merger";
 import { type Route, routeByRules, routeWithPractico } from "./practico";
 import { captainPrompt, ticketMessage } from "./prompts";
-import { ensureProfiles, providerFor } from "./profiles";
+import { ensureProfiles, providerFor, resolveUnattendedMode } from "./profiles";
 import { GENERIC_ASK_BODY, GENERIC_BUDGET_BODY, pushBody } from "../shared/fleet";
 import { RFC_NONE, type Rfc, rfcMarkdown, rfcPath } from "./rfc";
 import { Stations } from "./stations";
@@ -353,7 +353,7 @@ export class Crew {
     state.retireCaptain(id);
   }
 
-  async captainPromptFor(captain: Captain) {
+  async captainPromptFor(captain: Captain, paseo: PaseoApi) {
     const layout = await this.layout();
     const settings = await this.deps.settings();
     return captainPrompt({
@@ -361,6 +361,7 @@ export class Crew {
       bitacora: layout.bitacora,
       bodega: layout.bodega,
       marineroModel: settings.roles.marinero.model,
+      marineroMode: await resolveUnattendedMode(paseo, settings.roles.marinero.provider),
       wake: settings.wake.mode,
       maxPrLines: settings.verification.maxPrLines,
     });
