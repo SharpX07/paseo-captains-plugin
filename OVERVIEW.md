@@ -42,6 +42,10 @@ decide desde el Buzón y es el único que ordena un merge.
   Citar. Citar añade el mensaje como cita al composer. Los guardados viven en el daemon, así que
   valen en todos tus dispositivos; el marcador de la cabecera los lista con un buscador, y abrir uno
   lo busca en el chat.
+  En web y Electron, «Leer en voz alta» lee una respuesta del Capitán con una voz del dispositivo;
+  la eliges por Capitán en sus ajustes, y queda en ese dispositivo. En el Command Center están
+  «abrir el Puente» y «detener la lectura». En el composer, ⌘/ o Ctrl+/ abre el modelo y Shift+Tab
+  pasa al modo siguiente.
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por

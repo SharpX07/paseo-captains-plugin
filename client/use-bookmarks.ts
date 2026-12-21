@@ -41,7 +41,7 @@ export function useBookmarks(captainId: string) {
     [toast],
   );
 
-  const actions = useMemo<MessageActions>(() => {
+  const actions = useMemo<Omit<MessageActions, "voice">>(() => {
     const keyOf = (message: RowMessage) => bookmarkKey({ captainId, ...message });
     return {
       isSaved: (message) => keys.has(keyOf(message)),

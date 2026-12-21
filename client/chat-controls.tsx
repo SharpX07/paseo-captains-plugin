@@ -1,9 +1,10 @@
 import { useComposers, usePaseo } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Colors } from "./kit";
+import { nextMode, onComposerShortcut } from "./composer-keys";
 import { errorText } from "./overview";
 
 interface Option {
@@ -121,6 +122,8 @@ function Picker({
   value,
   options,
   onChange,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   styles: Styles;
   colors: Colors;
@@ -129,17 +132,22 @@ function Picker({
   value: string | null;
   options: readonly Option[];
   onChange: (value: string) => Promise<void>;
+  /** Set to open it from outside, as the Mod+/ shortcut does. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const toggle = useCallback(() => setOpen((current) => !current), []);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
+  const toggle = useCallback(() => setOpen(!open), [setOpen, open]);
   const choose = useCallback(
     (next: string) => {
       setOpen(false);
       if (next === value) return;
       onChange(next).catch((error: unknown) => toast.show(errorText(error), { variant: "error" }));
     },
-    [onChange, toast, value],
+    [onChange, toast, value, setOpen],
   );
   const current = options.find((option) => option.value === value);
   if (options.length === 0) return null;
@@ -245,6 +253,26 @@ export type AgentOption = Option;
 export function ChatControls({ colors, agentId }: { colors: Colors; agentId: string }) {
   const styles = controlStyles(colors);
   const controls = useAgentControls(agentId);
+  const toast = useToast();
+  const [modelOpen, setModelOpen] = useState(false);
+  const { mode, modeOptions, setMode } = controls;
+  useEffect(
+    () =>
+      onComposerShortcut(agentId, (shortcut) => {
+        if (shortcut === "model") {
+          setModelOpen((current) => !current);
+          return;
+        }
+        const next = nextMode(modeOptions, mode);
+        if (!next || next === mode) return;
+        const label = modeOptions.find((option) => option.value === next)?.label ?? next;
+        setMode(next).then(
+          () => toast.show(`Modo: ${label}`),
+          (error: unknown) => toast.show(errorText(error), { variant: "error" }),
+        );
+      }),
+    [agentId, modeOptions, mode, setMode, toast],
+  );
   if (!controls.ready) return <View style={styles.row} />;
   return (
     <View style={styles.row}>
@@ -256,6 +284,8 @@ export function ChatControls({ colors, agentId }: { colors: Colors; agentId: str
         value={controls.model}
         options={controls.modelOptions}
         onChange={controls.setModel}
+        open={modelOpen}
+        onOpenChange={setModelOpen}
       />
       <Picker
         styles={styles}

@@ -2,11 +2,12 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { type Avatar, avatarFor } from "../shared/avatar";
 import { type Overview, retireCaptainRpc, updateCaptainAvatarRpc } from "../shared/rpc";
 import { Buzon } from "./buzon";
+import { canSpeak, useCaptainVoice, useVoices } from "./speech";
 import { type AgentOption, useAgentControls } from "./chat-controls";
 import { AvatarPicker, lookTone, type OpenScreen } from "./captains";
 import { CaptainAvatar, lookFor, lookLabel } from "./character";
@@ -316,6 +317,30 @@ function AgentSettings({ colors, agentId }: { colors: Colors; agentId: string })
   );
 }
 
+// Which of this device's voices reads the Capitán's replies aloud. Kept on this device: another
+// one may not have the same voices.
+function VoiceSettings({ colors, captainId }: { colors: Colors; captainId: string }) {
+  const voices = useVoices();
+  const { voice, setVoice } = useCaptainVoice(captainId);
+  const options = useMemo(
+    () => [
+      { value: "", label: "La del sistema" },
+      ...voices.map((entry) => ({ value: entry.name, label: entry.name, description: entry.lang })),
+    ],
+    [voices],
+  );
+  return (
+    <OptionGroup
+      colors={colors}
+      title="Voz"
+      hint="Con qué voz de este dispositivo se leen sus respuestas en voz alta."
+      value={voice ?? ""}
+      options={options}
+      onChange={setVoice}
+    />
+  );
+}
+
 function CharacterSettings({ colors, captain }: { colors: Colors; captain: CaptainOverview }) {
   const styles = stylesFor(colors);
   const update = useRpc(updateCaptainAvatarRpc);
@@ -476,6 +501,7 @@ function Settings({
           colors={colors}
           captain={captain}
         />
+        {canSpeak ? <VoiceSettings colors={colors} captainId={captain.id} /> : null}
         <Facts colors={colors} captain={captain} />
         <Retire colors={colors} captain={captain} data={data} openScreen={openScreen} />
       </View>
