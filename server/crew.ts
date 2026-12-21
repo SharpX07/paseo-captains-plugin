@@ -19,6 +19,7 @@ import { Merger } from "./merger";
 import { type Route, routeByRules, routeWithPractico } from "./practico";
 import { captainPrompt, ticketMessage } from "./prompts";
 import { ensureProfiles, providerFor } from "./profiles";
+import { GENERIC_ASK_BODY, GENERIC_BUDGET_BODY, pushBody } from "../shared/fleet";
 import { RFC_NONE, type Rfc, rfcMarkdown, rfcPath } from "./rfc";
 import { Stations } from "./stations";
 import { Vigia } from "./vigia";
@@ -337,13 +338,16 @@ export class Crew {
   // Tells Miguel once per Capitán and day that the budget stopped a Marinero.
   notifyBudget(captain: Captain, reason: string) {
     const day = new Date().toISOString().slice(0, 10);
-    this.deps.notifications
-      .send({
-        title: `Presupuesto: ${captain.id} no puede lanzar Marineros`,
-        body: reason,
-        key: `budget:${captain.id}:${day}`,
-        open: { type: "screen", screenId: "status", params: { tab: "consumo" } },
-      })
+    this.deps
+      .settings()
+      .then((settings) =>
+        this.deps.notifications.send({
+          title: `Presupuesto: ${captain.id} no puede lanzar Marineros`,
+          body: pushBody(settings.notifications.hideBody, GENERIC_BUDGET_BODY, reason),
+          key: `budget:${captain.id}:${day}`,
+          open: { type: "screen", screenId: "status", params: { tab: "consumo" } },
+        }),
+      )
       .catch((error: unknown) => console.error("[captains] notification failed", error));
   }
 
@@ -522,10 +526,11 @@ export class Crew {
       expiresAt,
       proposal: input.proposal,
     });
+    const { notifications } = await this.deps.settings();
     await this.deps.notifications
       .send({
         title: `${input.urgent ? "Urgente · " : ""}${input.captain?.id ?? "El Práctico"} pregunta`,
-        body: input.question,
+        body: pushBody(notifications.hideBody, GENERIC_ASK_BODY, input.question),
         key: ask.id,
         open: { type: "screen", screenId: "status", params: { tab: "buzon" } },
       })

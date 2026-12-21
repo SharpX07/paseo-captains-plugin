@@ -47,6 +47,14 @@ const verificationSchema = z.object({
   ciTimeoutMinutes: z.number().positive().default(30),
 });
 
+// Fleets: one whole harness per host. With a name, a station must declare the same name in its
+// host metadata (captains.fleet) before a Marinero launches there.
+const fleetSchema = z.object({ name: z.string().min(1).optional() });
+
+// Push notifications leave through the Expo push service. With hideBody they carry a generic
+// body; the text stays in the Buzón.
+const notificationsSchema = z.object({ hideBody: z.boolean().default(true) });
+
 export const captainsSettings = defineSettings({
   id: "captains",
   scope: "host",
@@ -59,6 +67,8 @@ export const captainsSettings = defineSettings({
     budget: budgetSchema.default(budgetSchema.parse({})),
     wake: wakeSchema.default(wakeSchema.parse({})),
     verification: verificationSchema.default(verificationSchema.parse({})),
+    fleet: fleetSchema.default({}),
+    notifications: notificationsSchema.default(notificationsSchema.parse({})),
     roles: z
       .object({
         practico: roleSchema,

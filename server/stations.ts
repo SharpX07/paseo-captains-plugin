@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { FLEET_KEY, serverIdAllowed, stationFleetError } from "../shared/fleet";
 import { admitMarinero, admitModel } from "./capitania";
 import type { Crew, PaseoApi } from "./crew";
 import { extractJson } from "./json";
@@ -30,6 +31,8 @@ export interface Station {
   serverId: string;
   label: string;
   root: string | null;
+  // The fleet the registration declares (captains.fleet), if any.
+  fleet: string | null;
   maxMarineros: number;
   busy: number;
 }
@@ -70,17 +73,21 @@ export class Stations {
 
   constructor(private readonly crew: Crew) {}
 
-  async list(paseo: PaseoApi): Promise<Station[]> {
+  // With a fleet name set, only that fleet's stations unless `everyone` asks for all of them.
+  async list(paseo: PaseoApi, everyone = false): Promise<Station[]> {
     const directory = await paseo.hosts.list();
     const state = await this.crew.state();
+    const fleet = (await this.crew.settings()).fleet.name;
     return directory.hosts.flatMap((host) => {
       if (!host.enabled || host.status !== "online" || !host.serverId) return [];
       if (host.metadata[STATION_FLAG] !== "true") return [];
+      if (!everyone && fleet && host.metadata[FLEET_KEY] !== fleet) return [];
       return [
         {
           serverId: host.serverId,
           label: host.label ?? host.serverId,
           root: host.metadata[ROOT_KEY] ?? null,
+          fleet: host.metadata[FLEET_KEY] ?? null,
           maxMarineros: positiveInt(host.metadata[MAX_KEY]) ?? DEFAULT_MAX,
           busy: state.busyOnStation(host.serverId),
         },
@@ -119,7 +126,7 @@ export class Stations {
   ) {
     const settings = await this.crew.settings();
     const state = await this.crew.state();
-    const station = await this.pick(paseo, input.station);
+    const station = await this.pick(paseo, input.station, settings.fleet.name);
     const model = input.model ?? settings.roles.marinero.model;
     const modelAdmission = admitModel(settings, model);
     if (!modelAdmission.ok) throw new Error(modelAdmission.reason);
@@ -184,6 +191,15 @@ export class Stations {
     if (!marinero?.serverId) throw new Error(`${agentId} no es un Marinero de una estación`);
     if (marinero.captainId !== captain.id) throw new Error(`${agentId} no es tu Marinero`);
     if (marinero.archivedAt) throw new Error(`${agentId} está archivado`);
+    const stations = await this.list(paseo);
+    if (
+      !serverIdAllowed(
+        marinero.serverId,
+        stations.map((item) => item.serverId),
+      )
+    ) {
+      throw new Error(`La estación de ${agentId} ya no es de esta flota`);
+    }
     const api = await this.api(paseo, marinero.serverId);
     state.startStationTurn(agentId, ticketId);
     await api.agents.ref(agentId).send(text, { activeTurnBehavior: "queue" });
@@ -332,17 +348,23 @@ export class Stations {
     );
   }
 
-  private async pick(paseo: PaseoApi, wanted: string | null): Promise<Station> {
-    const stations = await this.list(paseo);
-    if (stations.length === 0) {
+  private async pick(
+    paseo: PaseoApi,
+    wanted: string | null,
+    fleet: string | undefined,
+  ): Promise<Station> {
+    const all = await this.list(paseo, true);
+    if (all.length === 0) {
       throw new Error(
         "No hay estaciones en línea. Una estación es un host conectado con metadata captains.station=true.",
       );
     }
+    // With a fleet name, only that fleet's stations are candidates; naming another is an error.
+    const stations = all.filter((item) => !stationFleetError(fleet, item));
     if (wanted) {
       // A label like "estacion-vm1 (microVM)" also answers to its first word.
       const name = wanted.trim().toLowerCase();
-      const station = stations.find(
+      const station = all.find(
         (item) =>
           item.serverId === wanted ||
           item.label.toLowerCase() === name ||
@@ -353,8 +375,11 @@ export class Stations {
           `No hay una estación ${wanted} en línea. En línea: ${stations.map((item) => item.label).join(", ")}`,
         );
       }
+      const refusal = stationFleetError(fleet, station);
+      if (refusal) throw new Error(refusal);
       return station;
     }
+    if (stations.length === 0) throw new Error(stationFleetError(fleet, all[0])!);
     // The one with the most room.
     return stations.sort((a, b) => b.maxMarineros - b.busy - (a.maxMarineros - a.busy))[0];
   }

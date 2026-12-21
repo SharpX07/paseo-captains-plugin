@@ -40,6 +40,22 @@ export const statusRpc = defineRpc({
         }),
       )
       .optional(),
+    // What keeps this fleet's data on this host.
+    privacy: z
+      .object({
+        fleet: z.string().nullable(),
+        hideBody: z.boolean(),
+        bitacoraRemotes: z.array(z.string()),
+        // Connected hosts that are not stations of this fleet.
+        foreignHosts: z.array(
+          z.object({
+            label: z.string(),
+            reason: z.string(),
+            severity: z.enum(["warning", "danger"]),
+          }),
+        ),
+      })
+      .optional(),
     config: z
       .object({
         wakeMode: z.string(),

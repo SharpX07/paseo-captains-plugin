@@ -21,6 +21,9 @@ const NO_MERGE = [
   "Bash(git push -f:*)",
   "Bash(git push --force-with-lease:*)",
 ];
+// The paseo CLI reaches every host and agent (`--host`, `--json`, `npx`, `npm run cli`). Claude
+// Code's deny wins over allow, so the whole CLI is denied rather than all but host and plugin.
+const NO_PASEO_CLI = ["Bash(paseo:*)", "Bash(npx paseo:*)", "Bash(npm run cli:*)"];
 const NO_IN_PROCESS_SUBAGENTS = ["Task", "Agent", "Workflow"];
 // Claude Code's code-review report. A Marinero that calls it believes it has reported and ends
 // its turn without the harness's report.
@@ -42,6 +45,8 @@ const MARINERO_PASEO_TOOLS_OFF = [
   "respond_to_permission",
   "create_schedule",
   "create_heartbeat",
+  // Lists every connected host, not only this fleet's stations.
+  "list_hosts",
 ];
 
 // The Inspector reads and judges. It runs unattended, so it cannot ask before reading the Bodega
@@ -72,7 +77,7 @@ function marineroProfile(settings: CaptainsSettings) {
     extends: settings.roles.marinero.provider,
     label: "Marinero (Capitanes)",
     description: "Perfil del harness para Marineros. Lo mantiene el plugin Capitanes.",
-    disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NOT_A_REPORT, ...NO_MERGE, "Bash(paseo:*)"],
+    disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NOT_A_REPORT, ...NO_MERGE, ...NO_PASEO_CLI],
     paseoTools: { disabledTools: MARINERO_PASEO_TOOLS_OFF },
   };
 }
@@ -89,10 +94,14 @@ export async function ensureProfiles(paseo: PaseoApi, settings: CaptainsSettings
         extends: settings.roles.capitan.provider,
         label: "Capitán (Capitanes)",
         description: "Perfil del harness para Capitanes. Lo mantiene el plugin Capitanes.",
-        disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NO_MERGE],
+        disallowedTools: [...NO_IN_PROCESS_SUBAGENTS, ...NO_MERGE, ...NO_PASEO_CLI],
         // Under the Vigía a native subscription would wake the Capitán twice for every event.
+        // list_hosts stays off: stations come from the estaciones tool, filtered by fleet.
         paseoTools: {
-          disabledTools: settings.wake.mode === "vigia" ? ["subscribe_agent"] : [],
+          disabledTools: [
+            "list_hosts",
+            ...(settings.wake.mode === "vigia" ? ["subscribe_agent"] : []),
+          ],
         },
       },
       [PROFILE_IDS.marinero]: marineroProfile(settings),

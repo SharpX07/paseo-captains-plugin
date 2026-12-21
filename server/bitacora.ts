@@ -57,6 +57,18 @@ export async function bitacoraHead(dir: string): Promise<string | null> {
   }
 }
 
+// The Bitácora is local. A configured remote sends its history, with every ticket and decision, to
+// a third party. Credentials in a URL are dropped before it is shown.
+export async function bitacoraRemotes(dir: string): Promise<string[]> {
+  try {
+    const out = await git(dir, ["remote", "-v"]);
+    const urls = out.split("\n").map((line) => line.split(/\s+/)[1]);
+    return [...new Set(urls.filter(Boolean))].map((url) => url.replace(/\/\/[^/@]*@/, "//"));
+  } catch {
+    return [];
+  }
+}
+
 // Git commits in one repo must not overlap, so every write goes through this queue.
 let queue: Promise<unknown> = Promise.resolve();
 
