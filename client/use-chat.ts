@@ -1,5 +1,6 @@
 import { usePaseo } from "@getpaseo/plugin/client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ContextUsage, contextUsage } from "./context-model";
 import { buildChat, type ChatEntry, type PendingMessage, settlePending } from "./chat-model";
 import type { ChatPermission, PermissionResponse } from "./permission-types";
 import type { SendBehavior } from "./send-behavior";
@@ -20,6 +21,7 @@ interface Page {
   entries: ChatEntry[];
   running: boolean;
   permissions: ChatPermission[];
+  usage: ContextUsage | null;
 }
 
 const TURN_START = new Set(["turn_started"]);
@@ -62,6 +64,7 @@ export function useChat(agentId: string | null) {
           entries,
           running: status === "running" || status === "initializing",
           permissions,
+          usage: contextUsage(result.agent?.lastUsage ?? ref.lastUsage),
         });
         setPending((current) => settlePending(current, entries));
         setError(null);
@@ -158,6 +161,7 @@ export function useChat(agentId: string | null) {
     lastCaptainAt,
     loaded: page !== null,
     running: page?.running ?? false,
+    usage: page?.usage ?? null,
     error,
     send,
     stop,
