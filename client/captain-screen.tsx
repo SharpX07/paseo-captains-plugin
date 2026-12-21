@@ -8,8 +8,8 @@ import { type Avatar, avatarFor } from "../shared/avatar";
 import { type Overview, retireCaptainRpc, updateCaptainAvatarRpc } from "../shared/rpc";
 import { Buzon } from "./buzon";
 import { type AgentOption, useAgentControls } from "./chat-controls";
-import { AvatarPicker, MOOD_TONES, type OpenScreen } from "./captains";
-import { CaptainAvatar, lookFor, MOOD_LABELS } from "./character";
+import { AvatarPicker, lookTone, type OpenScreen } from "./captains";
+import { CaptainAvatar, lookFor, lookLabel } from "./character";
 import { Button, Chip, type Colors, Empty, Panel, Segment, stylesFor, Tile } from "./kit";
 import {
   type CaptainOverview,
@@ -90,7 +90,7 @@ function Hero({
           {captain.wokenAt ? ` · despertó ${relativeTime(captain.wokenAt)}` : ""}
         </Text>
         <View style={styles.rowWrap}>
-          <Chip colors={colors} label={MOOD_LABELS[look.state]} tone={MOOD_TONES[look.state]} />
+          <Chip colors={colors} label={lookLabel(look)} tone={lookTone(look)} />
         </View>
       </View>
       <Button colors={colors} label="Abrir chat" primary onPress={openChat} />

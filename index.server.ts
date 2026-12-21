@@ -1,6 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { readAttachment, saveAttachment } from "./server/attachments";
 import { pruneBodega } from "./server/cleanup";
+import { readDraft, writeDraft } from "./server/drafts";
 import { Crew, type PaseoApi } from "./server/crew";
 import { start } from "./server/harness";
 import { registerHooks } from "./server/hooks";
@@ -16,8 +17,10 @@ import {
   retireCaptainRpc,
   updateCaptainAvatarRpc,
   readAttachmentRpc,
+  readDraftRpc,
   uploadAttachmentRpc,
   usageHistoryRpc,
+  writeDraftRpc,
 } from "./shared/rpc";
 import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
@@ -90,6 +93,13 @@ export default function contribute(server: PluginServerContext) {
   server.handle(readAttachmentRpc, async (input) =>
     readAttachment((await current).layout.root, input.path),
   );
+  server.handle(readDraftRpc, async (input) => ({
+    text: await readDraft((await current).layout.root, input.captainId),
+  }));
+  server.handle(writeDraftRpc, async (input) => {
+    await writeDraft((await current).layout.root, input.captainId, input.text);
+    return { ok: true };
+  });
   server.handle(overviewRpc, async (_input, context) => {
     remember(context.paseo);
     return overview(crew, context.paseo);

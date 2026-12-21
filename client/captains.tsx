@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AVATAR_COLORS, AVATAR_SHAPES, type Avatar, avatarFor } from "../shared/avatar";
 import { createCaptainRpc, type Overview } from "../shared/rpc";
 import { plainPreview } from "./chat-model";
-import { CaptainAvatar, lookFor, MOOD_LABELS } from "./character";
+import { CaptainAvatar, type Look, lookFor, lookLabel } from "./character";
 import {
   Badge,
   Button,
@@ -33,7 +33,7 @@ import {
 
 export type OpenScreen = (input: PluginOpenScreenInput) => void;
 
-export const MOOD_TONES: Record<string, Tone> = {
+const MOOD_TONES: Record<string, Tone> = {
   working: "accent",
   listening: "accent",
   alert: "warning",
@@ -42,6 +42,11 @@ export const MOOD_TONES: Record<string, Tone> = {
   idle: "success",
   sleeping: "neutral",
 };
+
+// A Capitán that waits on Miguel gets the attention tone, even when its status says it works.
+export function lookTone(look: Look): Tone {
+  return look.waiting ? "warning" : (MOOD_TONES[look.state] ?? "neutral");
+}
 
 const local = StyleSheet.create({
   row: {
@@ -146,7 +151,7 @@ export function CaptainRow({
             <Text style={styles.title} numberOfLines={1}>
               {shortName(captain.id)}
             </Text>
-            <Chip colors={colors} label={MOOD_LABELS[look.state]} tone={MOOD_TONES[look.state]} />
+            <Chip colors={colors} label={lookLabel(look)} tone={lookTone(look)} />
             {unread ? (
               <View
                 style={StyleSheet.compose(

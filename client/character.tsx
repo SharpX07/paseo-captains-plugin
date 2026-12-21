@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Platform, View } from "react-native";
 import { avatarFor } from "../shared/avatar";
 import type { AskView } from "../shared/rpc";
+import type { Waiting } from "../shared/waiting";
 import { type CaptainOverview, pendingAsks } from "./overview";
 import type { GrokBotState } from "./vendor/grokbot.js";
 import GrokBot from "./vendor/grokbot.js";
@@ -14,7 +15,7 @@ export type Mood = GrokBotState;
 export function captainMood(captain: CaptainOverview, asks: readonly AskView[]): Mood {
   const mine = pendingAsks(asks, captain.id);
   if (mine.some((ask) => ask.urgent)) return "alert";
-  if (mine.length > 0) return "notify";
+  if (mine.length > 0 || captain.waitingOn) return "notify";
   switch (captain.agentStatus) {
     case "running":
       return "working";
@@ -41,17 +42,35 @@ export const MOOD_LABELS: Record<Mood, string> = {
   listening: "Arrancando",
 };
 
+// What a Capitán that waits on Miguel says. A pending request keeps the agent "running", so these
+// replace "Trabajando": the Capitán is stopped until he answers.
+const WAITING_LABELS = {
+  permission: "Pide permiso",
+  question: "Te pregunta algo",
+} as const;
+
 export interface Look {
   shape: string;
   color: string;
   state: Mood;
+  waiting: Waiting | null;
 }
 
 export function lookFor(captain: CaptainOverview, asks: readonly AskView[]): Look {
-  return { ...avatarFor(captain), state: captainMood(captain, asks) };
+  return {
+    ...avatarFor(captain),
+    state: captainMood(captain, asks),
+    waiting: captain.waitingOn ?? null,
+  };
 }
 
-interface AvatarProps extends Look {
+// The mood's label. An urgent ask in the Buzón still outranks a request the Capitán waits on.
+export function lookLabel(look: Look) {
+  if (look.waiting && look.state !== "alert") return WAITING_LABELS[look.waiting];
+  return MOOD_LABELS[look.state];
+}
+
+interface AvatarProps extends Omit<Look, "waiting"> {
   size: number;
 }
 
@@ -78,4 +97,24 @@ export function CaptainAvatar({ shape, color, state, size }: AvatarProps) {
   const still = useMemo(() => ({ svg: GrokBot.toSVG(shape, color, size) }), [shape, color, size]);
   if (Platform.OS !== "web") return <Icon icon={still} size={size} />;
   return <View ref={node} style={box} collapsable={false} />;
+}
+
+// The chat header's line under the name. `waiting` comes from the chat's own pending requests, which
+// are current, instead of the overview's poll. The avatar mirrors it unless an urgent ask wins.
+export function headerStatus(
+  look: Look,
+  waiting: Waiting | null,
+  running: boolean,
+  crewNote: string,
+  domain: string,
+) {
+  const urgent = look.state === "alert";
+  if (waiting) {
+    const state: Mood = urgent ? "alert" : "notify";
+    const text = urgent ? MOOD_LABELS.alert : WAITING_LABELS[waiting];
+    return { text: `${text}${crewNote}`, live: true, state };
+  }
+  const state: Mood = running && look.state === "idle" ? "working" : look.state;
+  if (running) return { text: `Trabajando…${crewNote}`, live: true, state };
+  return { text: `${MOOD_LABELS[state]}${crewNote || ` · dominio ${domain}`}`, live: false, state };
 }

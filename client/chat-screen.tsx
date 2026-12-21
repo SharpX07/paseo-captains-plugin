@@ -15,13 +15,14 @@ import {
   View,
 } from "react-native";
 import type { Overview } from "../shared/rpc";
+import { type Waiting, waitingOn } from "../shared/waiting";
 import { splitAttachmentPaths, withPathLines } from "../shared/attachments";
 import { PendingAttachments, SentAttachments } from "./attachment-chips";
 import { CaptainPanel } from "./captain-panel";
 import type { OpenScreen } from "./captains";
 import { ChatControls } from "./chat-controls";
 import { type ChatRow, clockTime } from "./chat-model";
-import { CaptainAvatar, type Look, lookFor, MOOD_LABELS } from "./character";
+import { CaptainAvatar, headerStatus, type Look, lookFor } from "./character";
 import type { Colors } from "./kit";
 import {
   type CaptainOverview,
@@ -37,6 +38,7 @@ import { QuestionCard } from "./question-card";
 import { composerHint, resolveSendBehavior, type SendBehavior, sendLabel } from "./send-behavior";
 import { useAttachments } from "./use-attachments";
 import { type SentImage, useChat } from "./use-chat";
+import { useDraft } from "./use-draft";
 import { canAttachFiles, listenForFiles } from "./web";
 
 const AVATAR = 30;
@@ -520,6 +522,7 @@ function Header({
   colors,
   captain,
   look,
+  waiting,
   running,
   onDetail,
   onSettings,
@@ -532,6 +535,7 @@ function Header({
   colors: Colors;
   captain: CaptainOverview;
   look: Look;
+  waiting: Waiting | null;
   running: boolean;
   onDetail: () => void;
   onSettings: () => void;
@@ -542,7 +546,7 @@ function Header({
 }) {
   const crewNote =
     working > 0 ? ` · ${working} ${working === 1 ? "Marinero" : "Marineros"} trabajando` : "";
-  const state = running && look.state === "idle" ? "working" : look.state;
+  const { text, live, state } = headerStatus(look, waiting, running, crewNote, captain.domain);
   return (
     <View style={styles.header}>
       <CaptainAvatar shape={look.shape} color={look.color} state={state} size={40} />
@@ -550,10 +554,8 @@ function Header({
         <Text style={styles.name} numberOfLines={1}>
           {shortName(captain.id)}
         </Text>
-        <Text style={running ? styles.statusLive : styles.status} numberOfLines={1}>
-          {running
-            ? `Trabajando…${crewNote}`
-            : `${MOOD_LABELS[state]}${crewNote || ` · dominio ${captain.domain}`}`}
+        <Text style={live ? styles.statusLive : styles.status} numberOfLines={1}>
+          {text}
         </Text>
       </View>
       {onRaw ? (
@@ -622,7 +624,7 @@ function Composer({
   onSend: (text: string, behavior: SendBehavior, images?: SentImage[]) => Promise<void>;
 }) {
   const toast = useToast();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useDraft(captainId);
   const showError = useCallback(
     (message: string) => toast.show(message, { variant: "error" }),
     [toast],
@@ -650,7 +652,7 @@ function Composer({
         toast.show(errorText(error), { variant: "error" });
       });
     },
-    [draft, items, busy, running, onSend, take, putBack, toast],
+    [draft, items, busy, running, onSend, take, putBack, toast, setDraft],
   );
   const send = useCallback(() => submit(false), [submit]);
   const queue = useCallback(() => submit(true), [submit]);
@@ -924,6 +926,7 @@ function CaptainChat({
           colors={colors}
           captain={captain}
           look={look}
+          waiting={chat.loaded ? waitingOn(chat.permissions) : look.waiting}
           running={chat.running}
           onDetail={onDetail}
           onSettings={onSettings}

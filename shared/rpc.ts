@@ -179,6 +179,20 @@ export const readAttachmentRpc = defineRpc({
   output: z.object({ name: z.string(), mimeType: z.string(), data: z.string() }),
 });
 
+// The composer text of a Capitán's chat, kept by the daemon so it survives reloads on every device.
+// An empty text deletes the draft.
+export const readDraftRpc = defineRpc({
+  name: "captains.draft.read",
+  input: z.object({ captainId: slug }),
+  output: z.object({ text: z.string() }),
+});
+
+export const writeDraftRpc = defineRpc({
+  name: "captains.draft.write",
+  input: z.object({ captainId: slug, text: z.string().max(200_000) }),
+  output: z.object({ ok: z.boolean() }),
+});
+
 export const createTicketRpc = defineRpc({
   name: "captains.ticket.create",
   input: z.object({
@@ -208,6 +222,8 @@ export const overviewRpc = defineRpc({
     captains: z.array(
       captainSchema.extend({
         agentStatus: z.string().nullable(),
+        // Set while the agent waits on a permission or a question. Its status stays "running".
+        waitingOn: z.enum(["permission", "question"]).nullable().optional(),
         marineros: z.number(),
         // The latest message in its chat, for the sidebar preview.
         lastMessage: z

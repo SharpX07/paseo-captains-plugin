@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { AskView } from "../shared/rpc";
 import { plainPreview } from "./chat-model";
-import { CaptainAvatar, type Look, lookFor, MOOD_LABELS } from "./character";
+import { CaptainAvatar, type Look, lookFor, lookLabel } from "./character";
 import { Badge, type Colors } from "./kit";
 import { type CaptainOverview, isUnread, pendingAsks, shortName, useOverview } from "./overview";
 
@@ -59,8 +59,11 @@ function shortTime(iso: string) {
 
 function preview(captain: CaptainOverview, look: Look) {
   if (look.state === "working") return { text: "Trabajando…", live: true };
+  // "notify" covers an ask in the Buzón and a request the Capitán waits on. When both hold, the
+  // request wins the label (lookLabel): it stops the Capitán now, while the ask can wait. The
+  // Buzón ask still shows in the badge on the row.
   if (look.state === "alert" || look.state === "notify") {
-    return { text: MOOD_LABELS[look.state], live: true };
+    return { text: lookLabel(look), live: true };
   }
   const last = captain.lastMessage;
   if (!last) return { text: `Dominio ${captain.domain}`, live: false };
