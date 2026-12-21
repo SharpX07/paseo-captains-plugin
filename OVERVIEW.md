@@ -30,6 +30,8 @@ decide desde el Buzón y es el único que ordena un merge.
   Sobre el composer, una barra resume sus Marineros vivos por estado (permiso, error, trabajando,
   espera); al abrirla, cada uno tiene Abrir y Stop. A un Marinero de estación lo lee y lo detiene
   el daemon a través de su estación, con 4 s de plazo para leerlo.
+  La lupa (o ⌘F/Ctrl+F) busca en el chat sin distinguir mayúsculas ni tildes, desde lo más nuevo;
+  ↑ y Enter van a lo anterior y leen páginas más viejas cuando hace falta.
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por

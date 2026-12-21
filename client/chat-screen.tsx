@@ -1,9 +1,10 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Markdown, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -27,6 +28,8 @@ import { ChatControls } from "./chat-controls";
 import type { ContextUsage } from "./context-model";
 import { ContextMeter } from "./context-meter";
 import { CrewTrack } from "./crew-track";
+import { FindBar } from "./find-bar";
+import { listenForFindKey } from "./find-keys";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, headerStatus, type Look, lookFor } from "./character";
 import { usePublishGestures } from "./character-gestures";
@@ -53,6 +56,7 @@ import { type SentImage, useChat } from "./use-chat";
 import { useChatWatch } from "./use-chat-watch";
 import { useCommandMenu } from "./use-command-menu";
 import { useDraft } from "./use-draft";
+import { useFind } from "./use-find";
 import { useKeyboardPane } from "./use-keyboard-inset";
 import { canAttachFiles, listenForFiles } from "./web";
 
@@ -166,6 +170,7 @@ function buildStyles(c: Colors) {
       justifyContent: "center",
     },
     scroll: { flex: 1 },
+    found: { borderRadius: 12, backgroundColor: c.surface1 },
     column: {
       width: "100%",
       maxWidth: COLUMN,
@@ -562,7 +567,9 @@ function Header({
   working,
   panelOpen,
   onTogglePanel,
+  onFind,
 }: {
+  onFind: () => void;
   styles: Styles;
   colors: Colors;
   captain: CaptainOverview;
@@ -597,6 +604,14 @@ function Header({
           {text}
         </Text>
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Buscar en el chat"
+        onPress={onFind}
+        style={styles.iconButton}
+      >
+        <Icon name="Search" size={18} color={colors.foregroundMuted} />
+      </Pressable>
       {onRaw ? (
         <Pressable
           accessibilityRole="button"
@@ -849,6 +864,31 @@ function Composer({
   );
 }
 
+// A row that reports where it sits in the transcript, so find can scroll to it.
+function RowFrame({
+  rowKey,
+  found,
+  style,
+  onRowLayout,
+  children,
+}: {
+  rowKey: string;
+  found: boolean;
+  style: object;
+  onRowLayout: (key: string, y: number) => void;
+  children: ReactNode;
+}) {
+  const onLayout = useCallback(
+    (event: LayoutChangeEvent) => onRowLayout(rowKey, event.nativeEvent.layout.y),
+    [onRowLayout, rowKey],
+  );
+  return (
+    <View onLayout={onLayout} style={found ? style : undefined}>
+      {children}
+    </View>
+  );
+}
+
 const NEAR_BOTTOM = 160;
 
 function Transcript({
@@ -863,7 +903,9 @@ function Transcript({
   onRespond,
   names,
   onOpenAgent,
+  foundKey,
 }: {
+  foundKey: string | null;
   styles: Styles;
   colors: Colors;
   captain: CaptainOverview;
@@ -878,6 +920,18 @@ function Transcript({
 }) {
   const scroll = useRef<ScrollView>(null);
   const pinned = useRef(true);
+  const offsets = useRef(new Map<string, number>());
+  const onRowLayout = useCallback((key: string, y: number) => {
+    offsets.current.set(key, y);
+  }, []);
+  // Find moves the transcript to its current match.
+  useEffect(() => {
+    if (!foundKey) return;
+    const y = offsets.current.get(foundKey);
+    if (y === undefined) return;
+    pinned.current = false;
+    scroll.current?.scrollTo({ y: Math.max(0, y - 80), animated: true });
+  }, [foundKey, rows]);
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     pinned.current = contentSize.height - contentOffset.y - layoutMeasurement.height < NEAR_BOTTOM;
@@ -909,15 +963,22 @@ function Transcript({
         </View>
       ) : null}
       {rows.map((row) => (
-        <ChatRowView
+        <RowFrame
           key={row.key}
-          styles={styles}
-          colors={colors}
-          row={row}
-          look={look}
-          names={names}
-          onOpenAgent={onOpenAgent}
-        />
+          rowKey={row.key}
+          found={row.key === foundKey}
+          style={styles.found}
+          onRowLayout={onRowLayout}
+        >
+          <ChatRowView
+            styles={styles}
+            colors={colors}
+            row={row}
+            look={look}
+            names={names}
+            onOpenAgent={onOpenAgent}
+          />
+        </RowFrame>
       ))}
       {permissions.map((permission) =>
         permission.kind === "question" ? (
@@ -981,6 +1042,9 @@ function CaptainChat({
   const chat = useChat(captain.agentId);
   useMarkRead(captain, chat.lastCaptainAt);
   useChatWatch(captain.id);
+  const find = useFind(chat.rows, chat.loadOlder, chat.canLoadOlder);
+  const showFind = find.show;
+  useEffect(() => listenForFindKey(showFind), [showFind]);
   useCrewRefresh(captain.id, chat.rows);
   // Open by default where there is room for it; on a phone it replaces the chat when opened.
   const [panelOpen, setPanelOpen] = useState(!compact);
@@ -1056,7 +1120,20 @@ function CaptainChat({
           working={working}
           panelOpen={panelOpen}
           onTogglePanel={togglePanel}
+          onFind={find.show}
         />
+        {find.open ? (
+          <FindBar
+            colors={colors}
+            query={find.query}
+            position={find.position}
+            busy={find.busy}
+            onQuery={find.setQuery}
+            onOlder={find.older}
+            onNewer={find.newer}
+            onClose={find.close}
+          />
+        ) : null}
         <Transcript
           styles={styles}
           colors={colors}
@@ -1064,6 +1141,7 @@ function CaptainChat({
           look={look}
           names={names}
           onOpenAgent={onOpenAgent}
+          foundKey={find.activeKey}
           rows={chat.rows}
           loaded={chat.loaded}
           running={chat.running}
