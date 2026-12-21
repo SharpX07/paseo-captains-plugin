@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildChat, type ChatEntry, type PendingMessage, settlePending } from "./chat-model";
 import type { ChatPermission, PermissionResponse } from "./permission-types";
 import type { SendBehavior } from "./send-behavior";
+import { latestTasks } from "./task-model";
 
 const TAIL = 200;
 const NO_PERMISSIONS: ChatPermission[] = [];
@@ -132,6 +133,7 @@ export function useChat(agentId: string | null) {
   );
 
   const rows = useMemo(() => buildChat(page?.entries ?? [], pending), [page, pending]);
+  const tasks = useMemo(() => latestTasks(page?.entries ?? []), [page]);
   // When the Capitán last wrote, for the sidebar's unread dot.
   const lastCaptainAt = useMemo(() => {
     const entries = page?.entries ?? [];
@@ -145,6 +147,7 @@ export function useChat(agentId: string | null) {
   }, [page]);
   return {
     rows,
+    tasks,
     lastCaptainAt,
     loaded: page !== null,
     running: page?.running ?? false,
