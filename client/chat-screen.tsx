@@ -26,6 +26,7 @@ import { CommandMenu } from "./command-menu";
 import { ChatControls } from "./chat-controls";
 import type { ContextUsage } from "./context-model";
 import { ContextMeter } from "./context-meter";
+import { CrewTrack } from "./crew-track";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, headerStatus, type Look, lookFor } from "./character";
 import { usePublishGestures } from "./character-gestures";
@@ -652,6 +653,7 @@ function Composer({
   permissionCount,
   tasks,
   usage,
+  onOpenCrew,
   onSend,
   onStop,
 }: {
@@ -664,6 +666,7 @@ function Composer({
   permissionCount: number;
   tasks: readonly TaskRow[];
   usage: ContextUsage | null;
+  onOpenCrew: ((agentId: string, serverId: string | null) => void) | null;
   onSend: (text: string, behavior: SendBehavior, images?: SentImage[]) => Promise<void>;
   onStop: () => Promise<void>;
 }) {
@@ -758,6 +761,7 @@ function Composer({
   return (
     <View ref={bar} style={styles.composerBar}>
       <View style={styles.queueSlot}>
+        <CrewTrack colors={colors} captainId={captainId} onOpen={onOpenCrew} />
         <TaskPill colors={colors} tasks={tasks} />
         <QueueTray colors={colors} agentId={agentId} onRestore={restore} />
         <CommandMenu colors={colors} menu={menu} />
@@ -1000,6 +1004,14 @@ function CaptainChat({
     () => (navigation ? (id: string) => navigation.openAgent({ agentId: id }) : null),
     [navigation],
   );
+  const onOpenCrew = useMemo(
+    () =>
+      navigation
+        ? (id: string, serverId: string | null) =>
+            navigation.openAgent({ agentId: id, ...(serverId ? { serverId } : {}) })
+        : null,
+    [navigation],
+  );
   const mine = useMemo(
     () => data.marineros.filter((marinero) => marinero.captainId === captain.id),
     [data.marineros, captain.id],
@@ -1069,6 +1081,7 @@ function CaptainChat({
           permissionCount={chat.permissions.length}
           tasks={chat.tasks}
           usage={chat.usage}
+          onOpenCrew={onOpenCrew}
           onSend={chat.send}
           onStop={chat.stop}
         />

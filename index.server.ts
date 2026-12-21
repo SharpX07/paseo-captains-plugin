@@ -7,6 +7,7 @@ import { Crew, type PaseoApi } from "./server/crew";
 import { start } from "./server/harness";
 import { registerHooks } from "./server/hooks";
 import { Replies } from "./server/replies";
+import { stopMarinero } from "./server/stop";
 import { captainCrew, overview, usageHistory } from "./server/overview";
 import { systemStatus } from "./server/system";
 import {
@@ -18,6 +19,7 @@ import {
   overviewRpc,
   retireCaptainRpc,
   searchFilesRpc,
+  stopMarineroRpc,
   updateCaptainAvatarRpc,
   readAttachmentRpc,
   readDraftRpc,
@@ -85,6 +87,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(usageHistoryRpc, async (input) => usageHistory(crew, input.days));
   server.handle(markCaptainReadRpc, async (input) => {
     await crew.markCaptainRead(input.id, input.at);
+    return { ok: true };
+  });
+  server.handle(stopMarineroRpc, async (input, context) => {
+    remember(context.paseo);
+    await stopMarinero(crew, context.paseo, input.agentId);
     return { ok: true };
   });
   server.handle(watchChatRpc, async (input) => {

@@ -27,6 +27,9 @@ decide desde el Buzón y es el único que ordena un merge.
   Cuando el Capitán termina un turno y no tienes su chat en pantalla, llega un push que abre el
   chat (`notifications.replies`, activo por defecto). Un turno detenido o que solo dice que no hay
   nada que reportar no avisa. El botón rojo de Stop corta el turno en curso sin perder el chat.
+  Sobre el composer, una barra resume sus Marineros vivos por estado (permiso, error, trabajando,
+  espera); al abrirla, cada uno tiene Abrir y Stop. A un Marinero de estación lo lee y lo detiene
+  el daemon a través de su estación, con 4 s de plazo para leerlo.
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por

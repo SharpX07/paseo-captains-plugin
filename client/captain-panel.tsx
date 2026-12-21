@@ -4,6 +4,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { liveState } from "../shared/crew-state";
 import { captainCrewRpc, type CrewMember, type Overview } from "../shared/rpc";
 import type { OpenScreen } from "./captains";
 import { type AgentOption, useAgentControls } from "./chat-controls";
@@ -70,49 +71,13 @@ function tint(key: string, style: object) {
   return cached;
 }
 
-function useCrew(captainId: string) {
+export function useCrew(captainId: string) {
   const fetchCrew = useRpc(captainCrewRpc);
   return useQuery({
     queryKey: ["captains", "crew", captainId],
     queryFn: () => fetchCrew({ id: captainId }),
     refetchInterval: CREW_POLL_MS,
   });
-}
-
-interface LiveState {
-  label: string;
-  tone: Tone;
-  active: boolean;
-}
-
-// What the Marinero is doing now. Paseo's live view wins; the harness record fills in otherwise.
-function liveState(marinero: CrewMember): LiveState {
-  if (marinero.archivedAt) return { label: "Archivado", tone: "neutral", active: false };
-  const live = marinero.live;
-  if (!live) {
-    if (marinero.serverId) {
-      const working = marinero.status === "trabajando";
-      return {
-        label: working ? "Trabajando en estación" : "En estación",
-        tone: working ? "accent" : "neutral",
-        active: working,
-      };
-    }
-    return { label: "Paseo no lo encuentra", tone: "warning", active: false };
-  }
-  if (live.permissions > 0) return { label: "Pide permiso", tone: "warning", active: true };
-  switch (live.status) {
-    case "running":
-      return { label: "Trabajando", tone: "accent", active: true };
-    case "initializing":
-      return { label: "Arrancando", tone: "accent", active: true };
-    case "error":
-      return { label: "Con error", tone: "danger", active: false };
-    case "closed":
-      return { label: "Cerrado", tone: "neutral", active: false };
-    default:
-      return { label: "En espera", tone: "neutral", active: false };
-  }
 }
 
 const REPORT_LABELS: Record<string, { label: string; tone: Tone }> = {
