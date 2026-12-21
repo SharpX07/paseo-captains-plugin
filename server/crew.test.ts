@@ -1,5 +1,5 @@
 // Run with: node --experimental-transform-types --import ./tests/resolve-ts.mjs --test server/crew.test.ts
-// (from captains/plugin). The hook resolves the extensionless imports crew.ts shares with the bundler.
+// (from the repository root). The hook resolves the extensionless imports crew.ts shares with the bundler.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
