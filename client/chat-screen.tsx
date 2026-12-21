@@ -24,6 +24,8 @@ import { CaptainPanel } from "./captain-panel";
 import type { OpenScreen } from "./captains";
 import { CommandMenu } from "./command-menu";
 import { ChatControls } from "./chat-controls";
+import type { ContextUsage } from "./context-model";
+import { ContextMeter } from "./context-meter";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, headerStatus, type Look, lookFor } from "./character";
 import { usePublishGestures } from "./character-gestures";
@@ -649,6 +651,7 @@ function Composer({
   running,
   permissionCount,
   tasks,
+  usage,
   onSend,
   onStop,
 }: {
@@ -660,6 +663,7 @@ function Composer({
   running: boolean;
   permissionCount: number;
   tasks: readonly TaskRow[];
+  usage: ContextUsage | null;
   onSend: (text: string, behavior: SendBehavior, images?: SentImage[]) => Promise<void>;
   onStop: () => Promise<void>;
 }) {
@@ -784,6 +788,7 @@ function Composer({
           ) : (
             <View style={styles.scroll} />
           )}
+          <ContextMeter colors={colors} usage={usage} />
           {canAttachFiles ? (
             <Pressable
               accessibilityRole="button"
@@ -1063,6 +1068,7 @@ function CaptainChat({
           running={chat.running}
           permissionCount={chat.permissions.length}
           tasks={chat.tasks}
+          usage={chat.usage}
           onSend={chat.send}
           onStop={chat.stop}
         />
