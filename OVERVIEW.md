@@ -35,6 +35,9 @@ decide desde el Buzón y es el único que ordena un merge.
   Cuando necesita una decisión, el Capitán muestra una tarjeta con `show_card` (confirmar, elegir,
   formulario o borrador). La respondes en el chat; la respuesta le llega como mensaje y la tarjeta
   queda cerrada con lo que elegiste. El plan de un permiso se despliega entero con «Ver todo el plan».
+  En web y Electron, una ruta en sus mensajes abre el archivo (en su línea) o la carpeta en el
+  workspace de Paseo que la contiene: el repo, el worktree de un Marinero o la Bodega, que recibe su
+  propio workspace la primera vez. Las rutas relativas son del repo del Capitán.
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por
