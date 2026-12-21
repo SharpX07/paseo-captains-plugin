@@ -665,6 +665,7 @@ function Composer({
     setTimeout(() => input.current?.setSelection(caret, caret), 0);
   }, []);
   const menu = useCommandMenu({
+    captainId,
     agentId,
     text: draft,
     setText: setDraft,

@@ -10,10 +10,11 @@ import {
   View,
 } from "react-native";
 import type { MenuEntry } from "./command-model";
+import type { TokenTrigger } from "./prompt-token";
 import type { Colors } from "./kit";
 import type { CommandMenu as Menu, MenuStatus } from "./use-command-menu";
 
-// The `/` command list above the composer. Replicates Paseo's `Autocomplete`
+// The `/` command list and the `@` file list above the composer. Replicates Paseo's `Autocomplete`
 // (packages/app/src/components/ui/autocomplete.tsx). It sits in the flow over the input, so it
 // needs no popover or portal.
 
@@ -22,9 +23,16 @@ const PADDING = 4;
 const MAX_HEIGHT = 220;
 
 const STATUS_TEXT = {
-  loading: "Cargando comandos…",
-  empty: "Sin comandos que coincidan",
-  error: "No se pudieron cargar los comandos",
+  "/": {
+    loading: "Cargando comandos…",
+    empty: "Sin comandos que coincidan",
+    error: "No se pudieron cargar los comandos",
+  },
+  "@": {
+    loading: "Buscando archivos…",
+    empty: "Sin archivos que coincidan",
+    error: "No se pudo buscar archivos",
+  },
 } as const;
 
 type Styles = ReturnType<typeof buildStyles>;
@@ -102,17 +110,19 @@ const EntryRow = memo(function EntryRow({ styles, colors, entry, active, onPick 
 
 function StatusRow({
   styles,
+  trigger,
   status,
   onRetry,
 }: {
   styles: Styles;
+  trigger: TokenTrigger;
   status: MenuStatus;
   onRetry: () => void;
 }) {
   return (
     <View style={styles.status}>
       <Text style={styles.statusText} numberOfLines={2}>
-        {STATUS_TEXT[status]}
+        {STATUS_TEXT[trigger][status]}
       </Text>
       {status === "error" ? (
         <Pressable accessibilityRole="button" onPress={onRetry}>
@@ -171,7 +181,7 @@ function RowList({
 
 export function CommandMenu({ colors, menu }: { colors: Colors; menu: Menu }) {
   const styles = useMemo(() => buildStyles(colors), [colors]);
-  const { open, rows, hidden, selected, status } = menu;
+  const { open, trigger, rows, hidden, selected, status } = menu;
   if (!open) return null;
   return (
     <View style={styles.box}>
@@ -179,7 +189,7 @@ export function CommandMenu({ colors, menu }: { colors: Colors; menu: Menu }) {
         <Text style={styles.more}>{`y ${hidden} más, sigue escribiendo para filtrar`}</Text>
       ) : null}
       {status && rows.length === 0 ? (
-        <StatusRow styles={styles} status={status} onRetry={menu.retry} />
+        <StatusRow styles={styles} trigger={trigger} status={status} onRetry={menu.retry} />
       ) : (
         <RowList
           styles={styles}

@@ -2,6 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { readAttachment, saveAttachment } from "./server/attachments";
 import { pruneBodega } from "./server/cleanup";
 import { readDraft, writeDraft } from "./server/drafts";
+import { searchFiles } from "./server/files";
 import { Crew, type PaseoApi } from "./server/crew";
 import { start } from "./server/harness";
 import { registerHooks } from "./server/hooks";
@@ -15,6 +16,7 @@ import {
   markCaptainReadRpc,
   overviewRpc,
   retireCaptainRpc,
+  searchFilesRpc,
   updateCaptainAvatarRpc,
   readAttachmentRpc,
   readDraftRpc,
@@ -99,6 +101,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(writeDraftRpc, async (input) => {
     await writeDraft((await current).layout.root, input.captainId, input.text);
     return { ok: true };
+  });
+  server.handle(searchFilesRpc, async (input) => {
+    const captain = (await crew.state()).captain(input.captainId);
+    if (!captain) throw new Error(`No existe el Capitán ${input.captainId}`);
+    return { entries: await searchFiles(captain.repo, input.query) };
   });
   server.handle(overviewRpc, async (_input, context) => {
     remember(context.paseo);

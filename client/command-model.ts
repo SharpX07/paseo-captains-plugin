@@ -1,6 +1,7 @@
-// What the `/` menu offers. Replicates Paseo's slash-command autocomplete
+// What the `/` and `@` menu offers. Replicates Paseo's slash-command autocomplete
 // (packages/app/src/utils/agent-command-autocomplete.ts), minus Paseo's own client and plugin
 // commands, which a Capitán chat does not have.
+import { formatFileMention } from "./prompt-token";
 
 export interface SlashCommand {
   name: string;
@@ -48,12 +49,18 @@ export function nextIndex(current: number, count: number, key: "ArrowUp" | "Arro
 /** A row of the menu, whatever it offers: what shows, and the token a pick writes. */
 export interface MenuEntry {
   id: string;
-  icon: "SquareSlash" | "Sparkles";
+  icon: "SquareSlash" | "Sparkles" | "File" | "Folder";
   label: string;
   hint?: string;
   description?: string;
   tag?: string;
   token: string;
+}
+
+/** A file or directory of the Capitán's repo, as the search lists it. */
+export interface FileHit {
+  path: string;
+  kind: "file" | "directory";
 }
 
 /**
@@ -74,5 +81,14 @@ export function commandEntries(
     description: command.description,
     tag: command.kind === "skill" ? "Skill" : undefined,
     token: `/${command.name}`,
+  }));
+}
+
+export function fileEntries(hits: readonly FileHit[]): MenuEntry[] {
+  return hits.map((hit) => ({
+    id: `${hit.kind}:${hit.path}`,
+    icon: hit.kind === "directory" ? "Folder" : "File",
+    label: hit.path,
+    token: formatFileMention(hit.path),
   }));
 }
