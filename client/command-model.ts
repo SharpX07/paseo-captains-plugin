@@ -1,35 +1,12 @@
-// What the `/` menu offers and what a pick writes. Replicates Paseo's slash-command autocomplete
-// (packages/app/src/utils/agent-command-autocomplete.ts, composer/prompt-tokens.ts), minus Paseo's
-// own client and plugin commands, which a Capitán chat does not have.
+// What the `/` menu offers. Replicates Paseo's slash-command autocomplete
+// (packages/app/src/utils/agent-command-autocomplete.ts), minus Paseo's own client and plugin
+// commands, which a Capitán chat does not have.
 
 export interface SlashCommand {
   name: string;
   description: string;
   argumentHint: string;
   kind?: string;
-}
-
-/** The `/query` the message starts with while the cursor is still inside it. */
-export interface ActiveSlash {
-  query: string;
-  end: number;
-}
-
-const WHITESPACE = /\s/;
-const INVALID_QUERY_CHARS = /[/"']/;
-
-/**
- * The command being typed, or null. Only a leading `/` counts: the menu does not open for a `/`
- * in the middle of a message. The cursor must not be past the first word, so typing a space
- * after the name (or an argument) closes it.
- */
-export function activeSlash(text: string, cursor: number): ActiveSlash | null {
-  if (!text.startsWith("/")) return null;
-  let end = 1;
-  while (end < text.length && !WHITESPACE.test(text[end])) end += 1;
-  const query = text.slice(1, end);
-  if (INVALID_QUERY_CHARS.test(query)) return null;
-  return cursor > end ? null : { query, end };
 }
 
 function score(name: string, query: string): number | null {
@@ -68,9 +45,34 @@ export function nextIndex(current: number, count: number, key: "ArrowUp" | "Arro
   return key === "ArrowDown" ? (current + 1) % count : (current - 1 + count) % count;
 }
 
-/** The text after picking: `/name ` in place of what was typed, as Paseo's `insertPickedToken`. */
-export function pickedText(text: string, active: ActiveSlash, name: string): string {
-  const after = text.slice(active.end);
-  const space = /^[^\S\r\n]/.test(after) ? "" : " ";
-  return `/${name}${space}${after}`;
+/** A row of the menu, whatever it offers: what shows, and the token a pick writes. */
+export interface MenuEntry {
+  id: string;
+  icon: "SquareSlash" | "Sparkles";
+  label: string;
+  hint?: string;
+  description?: string;
+  tag?: string;
+  token: string;
+}
+
+/**
+ * The commands a `/` offers. At the start of the message every command and skill; after
+ * whitespace only skills, as Paseo's `filterInlineSkillCommandEntries`.
+ */
+export function commandEntries(
+  commands: readonly SlashCommand[],
+  query: string,
+  atStart: boolean,
+): MenuEntry[] {
+  const offered = atStart ? commands : commands.filter((command) => command.kind === "skill");
+  return rankCommands(offered, query).map((command) => ({
+    id: `command:${command.name}`,
+    icon: command.kind === "skill" ? "Sparkles" : "SquareSlash",
+    label: `/${command.name}`,
+    hint: command.argumentHint || undefined,
+    description: command.description,
+    tag: command.kind === "skill" ? "Skill" : undefined,
+    token: `/${command.name}`,
+  }));
 }

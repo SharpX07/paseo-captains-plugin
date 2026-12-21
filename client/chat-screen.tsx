@@ -75,6 +75,9 @@ function bubble(background: string, side: "left" | "right", first: boolean, last
   };
 }
 
+// react-native-web draws these through CSS, which the native style types do not list.
+const WEB_NO_OUTLINE = { outlineStyle: "none", outlineWidth: 0 } as object;
+
 function buildStyles(c: Colors) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.surface0 },
@@ -247,6 +250,8 @@ function buildStyles(c: Colors) {
       paddingVertical: 8,
       borderWidth: 0,
       backgroundColor: "transparent",
+      // The browser's own focus and hover outline (yellow in Electron) drew over the composer's border.
+      ...(Platform.OS === "web" ? WEB_NO_OUTLINE : null),
     },
     attach: {
       width: 32,
@@ -648,8 +653,18 @@ function Composer({
   const { busy, items, attach, take, putBack, restore: restoreFiles } = attachments;
   const bar = useRef<View>(null);
   const input = useRef<NativeTextInput>(null);
-  const focusInput = useCallback(() => input.current?.focus(), []);
-  const menu = useCommandMenu({ agentId, text: draft, setText: setDraft, onPicked: focusInput });
+  // After a pick the input takes focus with its caret behind the inserted token. The text applies
+  // on the next render, so the caret is set after it.
+  const focusInput = useCallback((caret: number) => {
+    input.current?.focus();
+    setTimeout(() => input.current?.setSelection(caret, caret), 0);
+  }, []);
+  const menu = useCommandMenu({
+    agentId,
+    text: draft,
+    setText: setDraft,
+    onPicked: focusInput,
+  });
   const { onSelectionChange: reportCursor } = menu;
   const onSelectionChange = useCallback(
     (event: NativeSyntheticEvent<TextInputSelectionChangeEventData>) =>

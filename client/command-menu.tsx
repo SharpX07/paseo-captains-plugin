@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from "react-native";
-import type { SlashCommand } from "./command-model";
+import type { MenuEntry } from "./command-model";
 import type { Colors } from "./kit";
 import type { CommandMenu as Menu, MenuStatus } from "./use-command-menu";
 
@@ -51,6 +51,7 @@ function buildStyles(c: Colors) {
     },
     rowActive: { backgroundColor: c.surface2 },
     name: { color: c.foreground, fontSize: 14, flexShrink: 0, maxWidth: "60%" },
+    path: { color: c.foreground, fontSize: 14, flex: 1, minWidth: 0 },
     hint: { color: c.foregroundMuted, fontSize: 12, fontFamily: "monospace", maxWidth: "30%" },
     description: { color: c.foregroundMuted, fontSize: 13, flex: 1, minWidth: 0 },
     tag: { color: c.foregroundMuted, fontSize: 11 },
@@ -64,13 +65,13 @@ function buildStyles(c: Colors) {
 interface RowProps {
   styles: Styles;
   colors: Colors;
-  command: SlashCommand;
+  entry: MenuEntry;
   active: boolean;
-  onPick: (command: SlashCommand) => void;
+  onPick: (entry: MenuEntry) => void;
 }
 
-const CommandRow = memo(function CommandRow({ styles, colors, command, active, onPick }: RowProps) {
-  const press = useCallback(() => onPick(command), [onPick, command]);
+const EntryRow = memo(function EntryRow({ styles, colors, entry, active, onPick }: RowProps) {
+  const press = useCallback(() => onPick(entry), [onPick, entry]);
   const style = useCallback(
     ({ hovered = false, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.row,
@@ -78,22 +79,23 @@ const CommandRow = memo(function CommandRow({ styles, colors, command, active, o
     ],
     [styles, active],
   );
-  const isSkill = command.kind === "skill";
   return (
     <Pressable accessibilityRole="button" onPress={press} style={style}>
-      <Icon name={isSkill ? "Sparkles" : "SquareSlash"} size={14} color={colors.foregroundMuted} />
-      <Text style={styles.name} numberOfLines={1}>
-        {`/${command.name}`}
+      <Icon name={entry.icon} size={14} color={colors.foregroundMuted} />
+      <Text style={entry.description ? styles.name : styles.path} numberOfLines={1}>
+        {entry.label}
       </Text>
-      {command.argumentHint ? (
+      {entry.hint ? (
         <Text style={styles.hint} numberOfLines={1}>
-          {command.argumentHint}
+          {entry.hint}
         </Text>
       ) : null}
-      <Text style={styles.description} numberOfLines={1}>
-        {command.description}
-      </Text>
-      {isSkill ? <Text style={styles.tag}>Skill</Text> : null}
+      {entry.description ? (
+        <Text style={styles.description} numberOfLines={1}>
+          {entry.description}
+        </Text>
+      ) : null}
+      {entry.tag ? <Text style={styles.tag}>{entry.tag}</Text> : null}
     </Pressable>
   );
 });
@@ -134,7 +136,7 @@ function RowList({
   rows,
   selected,
   onPick,
-}: Omit<RowProps, "command" | "active"> & { rows: readonly SlashCommand[]; selected: number }) {
+}: Omit<RowProps, "entry" | "active"> & { rows: readonly MenuEntry[]; selected: number }) {
   const list = useRef<ScrollView>(null);
   const [view, setView] = useState(0);
   const onLayout = useCallback(
@@ -153,12 +155,12 @@ function RowList({
       keyboardShouldPersistTaps="always"
       onLayout={onLayout}
     >
-      {rows.map((command, index) => (
-        <CommandRow
-          key={command.name}
+      {rows.map((entry, index) => (
+        <EntryRow
+          key={entry.id}
           styles={styles}
           colors={colors}
-          command={command}
+          entry={entry}
           active={index === selected}
           onPick={onPick}
         />
