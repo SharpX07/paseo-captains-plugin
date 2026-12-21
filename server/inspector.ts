@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -52,6 +53,19 @@ const SENSITIVE = [
   "**/AGENTS.md",
   "**/CODEOWNERS",
 ];
+
+// What a diff changes, without where: a rebase moves hunk positions and blob ids, not the lines a
+// PR adds or removes or the context around them.
+export function diffFingerprint(diffs: string[]): string {
+  const normalized = diffs.map((diff) =>
+    diff
+      .split("\n")
+      .filter((line) => !line.startsWith("index "))
+      .map((line) => line.replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/, "@@"))
+      .join("\n"),
+  );
+  return createHash("sha256").update(normalized.join("\0")).digest("hex");
+}
 
 function matchesAny(file: string, globs: string[]): boolean {
   return globs.some((glob) => path.matchesGlob(file, glob) || path.matchesGlob(`./${file}`, glob));
@@ -475,6 +489,21 @@ export class Inspector {
     return latest?.status === "aprobado" ? latest.heads : null;
   }
 
+  // The PRs moved since the approval. A rebase that leaves every diff as the Inspector read it
+  // keeps the approval, now for the new heads; any other change needs a new round.
+  async approvalSurvives(
+    ticket: Ticket,
+    heads: string[],
+    readDiffs: () => Promise<string[]> = () => Promise.all(ticket.prs.map((pr) => prDiff(pr.url))),
+  ): Promise<boolean> {
+    const state = await this.crew.state();
+    const latest = state.latestInspection(ticket.id);
+    if (latest?.status !== "aprobado" || !latest.diffHash) return false;
+    if (diffFingerprint(await readDiffs()) !== latest.diffHash) return false;
+    state.updateInspection(latest.id, { heads });
+    return true;
+  }
+
   private async advance(paseo: PaseoApi, id: number) {
     if (this.running.has(id)) return;
     this.running.add(id);
@@ -554,11 +583,9 @@ export class Inspector {
     }
 
     const contract = gathered.contract!;
-    const diffs = await Promise.all(
-      gathered.prs.map(async (pr) => {
-        const diff = await prDiff(pr.url);
-        return diff.length > DIFF_CHARS ? `${diff.slice(0, DIFF_CHARS)}\n…(diff recortado)` : diff;
-      }),
+    const fullDiffs = await Promise.all(gathered.prs.map((pr) => prDiff(pr.url)));
+    const diffs = fullDiffs.map((diff) =>
+      diff.length > DIFF_CHARS ? `${diff.slice(0, DIFF_CHARS)}\n…(diff recortado)` : diff,
     );
     const agentsFile = path.join(captain.repo, "AGENTS.md");
     const agents = existsSync(agentsFile)
@@ -572,6 +599,7 @@ export class Inspector {
       status: "en_curso",
       heads,
       attempts: inspection.attempts + 1,
+      diffHash: diffFingerprint(fullDiffs),
     });
     let agentId: string | null = null;
     try {
@@ -734,8 +762,9 @@ export class Inspector {
     }
     const updated = state.updateTicket(ticket.id, { status: "pr_abierto" });
     if (updated) await this.crew.requestMerge(captain, updated, verdict);
-    await this.crew.tell(
-      paseo,
+    // An approval needs nothing from the Capitán: Miguel gets the merge ask in the Buzón. It waits
+    // for the Capitán's next turn instead of waking it.
+    await this.crew.note(
       captain,
       `[Inspector] Aprobado ${ticket.id} (ronda ${inspection.round}). Pedí a Miguel la orden de merge en el Buzón. Reporte: ${base}.md`,
     );

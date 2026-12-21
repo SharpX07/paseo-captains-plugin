@@ -49,7 +49,10 @@ decide desde el Buzón y es el único que ordena un merge.
   en esta misma máquina: ver `captains/estacion` en el repo del harness.
 - **Despertar.** Por defecto, el aviso nativo de Paseo. Con el modo Vigía, los resultados de rutina
   llegan agrupados y los fallos, bloqueos, cambios de contrato y permisos, al instante. Un latido
-  despierta a un Capitán inactivo con tickets en curso.
+  despierta a un Capitán inactivo con tickets en curso. Un aviso que no pide nada, como la
+  aprobación del Inspector, no lo despierta: queda como nota y entra con el próximo mensaje del
+  harness o en el próximo turno que empiece por otra causa. En un turno sin herramientas, esa nota
+  cuesta una llamada más al final del turno.
 - **Contratos.** El Capitán congela la v1 con `contract_freeze` y cada versión nueva con
   `contract_amend`, sin pasar por el Buzón. Cada versión deja una entrada en
   `contracts/<ticket>/CHANGELOG.md` con fecha, motivo y diff, y el harness avisa a los Marineros
@@ -60,7 +63,8 @@ decide desde el Buzón y es el único que ordena un merge.
   orden de merge.
 - **Merge.** Solo cuando Miguel responde «Mergear». El harness mergea PR por PR, actualiza las
   ramas que quedaron atrás y se detiene ante conflictos o CI en rojo. Si los PRs cambiaron desde la
-  aprobación, lanza otra ronda del Inspector.
+  aprobación, lanza otra ronda del Inspector, salvo que los diffs sean los que el Inspector
+  leyó: un rebase que solo mueve posiciones conserva la aprobación.
 - **Spikes.** Terminan en un RFC en la Bitácora. La opción elegida en el Buzón se convierte en
   tickets.
 - **Entre Capitanes.** Solo por `dependency_request`, que abre un ticket en el otro dominio.
