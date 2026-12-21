@@ -1,12 +1,14 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { useSettings } from "@getpaseo/plugin/client";
+import { usePaseo, useSettings } from "@getpaseo/plugin/client";
 import {
   SettingsAction,
   SettingsCard,
   SettingsInput,
   SettingsSection,
   SettingsSelect,
+  SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import {
@@ -16,6 +18,13 @@ import {
   ROLES,
   type Role,
 } from "../shared/settings";
+import {
+  allowedWithin,
+  type ModelEntry,
+  modelAfterProviderChange,
+  modelChoices,
+  providerChoices,
+} from "./role-models";
 
 const MODE_UNITS: Record<CaptainsSettings["budget"]["mode"], string> = {
   tokens: "tokens",
@@ -45,6 +54,43 @@ const INSPECTOR_OPTIONS = [
 type Draft = CaptainsSettings | null;
 type RoleConfig = CaptainsSettings["roles"][Role];
 
+const CATALOG_STALE_MS = 5 * 60_000;
+
+// The same query key as the chat's model picker, so both share Paseo's model list.
+function modelsQuery(paseo: ReturnType<typeof usePaseo>, provider: string) {
+  return {
+    queryKey: ["captains", "models", provider],
+    queryFn: () => paseo.providers.listModels(provider),
+    staleTime: CATALOG_STALE_MS,
+  };
+}
+
+// The providers available and enabled on this host, from Paseo's own catalogue.
+function useProviders() {
+  const paseo = usePaseo();
+  return useQuery({
+    queryKey: ["captains", "providers"],
+    queryFn: async () => {
+      const [snapshot, available] = await Promise.all([
+        paseo.providers.snapshot(),
+        paseo.providers.listAvailable().catch(() => null),
+      ]);
+      return { entries: snapshot.entries, available: available?.providers ?? null };
+    },
+    staleTime: CATALOG_STALE_MS,
+  });
+}
+
+const NO_MODELS: ModelEntry[] = [];
+
+function useModels(provider: string): ModelEntry[] {
+  const paseo = usePaseo();
+  const models = useQuery(modelsQuery(paseo, provider));
+  return models.data?.models ?? NO_MODELS;
+}
+
+type RoleChange = (role: Role, patch: Partial<RoleConfig>, models: ModelEntry[] | null) => void;
+
 function RoleInputs({
   role,
   config,
@@ -52,26 +98,118 @@ function RoleInputs({
 }: {
   role: Role;
   config: RoleConfig;
-  onChange: (role: Role, patch: Partial<RoleConfig>) => void;
+  onChange: RoleChange;
 }) {
+  const paseo = usePaseo();
+  const queryClient = useQueryClient();
+  const providers = useProviders();
+  const models = useModels(config.provider);
+  const providerOptions = useMemo(
+    () =>
+      providerChoices(
+        providers.data?.entries ?? [],
+        providers.data?.available ?? null,
+        config.provider,
+      ),
+    [providers.data, config.provider],
+  );
+  const modelOptions = useMemo(() => modelChoices(models, config.model), [models, config.model]);
+  // Provider and model change together: a model of the old provider never stays behind.
   const setProvider = useCallback(
-    (provider: string) => onChange(role, { provider }),
+    async (provider: string) => {
+      const listed = await queryClient
+        .fetchQuery(modelsQuery(paseo, provider))
+        .then((result) => result.models ?? [])
+        .catch(() => null);
+      const model = listed ? modelAfterProviderChange(listed, config.model) : null;
+      onChange(role, model ? { provider, model } : { provider }, listed);
+    },
+    [queryClient, paseo, config.model, onChange, role],
+  );
+  const choose = useCallback(
+    (provider: string) => {
+      void setProvider(provider);
+    },
+    [setProvider],
+  );
+  const setModel = useCallback(
+    (model: string) => onChange(role, { model }, null),
     [onChange, role],
   );
-  const setModel = useCallback((model: string) => onChange(role, { model }), [onChange, role]);
   return (
     <View>
-      <SettingsInput
+      <SettingsSelect
         label={`${ROLE_LABELS[role]} · proveedor`}
-        initialValue={config.provider}
-        onChangeText={setProvider}
+        hint={providers.isError ? "No pude leer los proveedores de Paseo" : undefined}
+        value={config.provider}
+        options={providerOptions}
+        onValueChange={choose}
       />
-      <SettingsInput
+      <SettingsSelect
         label={`${ROLE_LABELS[role]} · modelo`}
-        initialValue={config.model}
-        onChangeText={setModel}
+        value={config.model}
+        options={modelOptions}
+        onValueChange={setModel}
       />
     </View>
+  );
+}
+
+function AllowedModelSwitch({
+  id,
+  label,
+  allowed,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  allowed: string[];
+  onChange: (allowed: string[]) => void;
+}) {
+  const toggle = useCallback(
+    (on: boolean) => onChange(on ? [...allowed, id] : allowed.filter((item) => item !== id)),
+    [allowed, id, onChange],
+  );
+  return (
+    <SettingsSwitch
+      label={label}
+      hint="Permitido para Marineros"
+      value={allowed.includes(id)}
+      onValueChange={toggle}
+    />
+  );
+}
+
+// The models a Marinero may run on, from its provider's models. None checked: any model.
+function AllowedModels({
+  provider,
+  allowed,
+  onChange,
+}: {
+  provider: string;
+  allowed: string[];
+  onChange: (allowed: string[]) => void;
+}) {
+  const models = useModels(provider);
+  const options = useMemo(() => {
+    const listed = modelChoices(models, "");
+    const missing = allowed
+      .filter((id) => !listed.some((option) => option.value === id))
+      .map((id) => ({ value: id, label: `${id} (no disponible)` }));
+    return [...listed, ...missing];
+  }, [models, allowed]);
+  return (
+    <>
+      {options.map((option) => (
+        <AllowedModelSwitch
+          key={option.value}
+          id={option.value}
+          label={option.label}
+          allowed={allowed}
+          onChange={onChange}
+        />
+      ))}
+    </>
   );
 }
 
@@ -141,13 +279,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       wakeMode: (mode: CaptainsSettings["wake"]["mode"]) => setWake({ mode }),
       inspector: (value: string) => setVerification({ inspector: value === "on" }),
       root: (root: string) => setDraft((current) => current && { ...current, root: root.trim() }),
-      allowedModels: (text: string) =>
-        setBudget({
-          allowedModels: text
-            .split(",")
-            .map((model) => model.trim())
-            .filter(Boolean),
-        }),
+      allowedModels: (allowedModels: string[]) => setBudget({ allowedModels }),
       agents: checked("Agentes a la vez: escribe un entero mayor que 0", integerFrom(1), (value) =>
         setBudget({ maxConcurrentAgents: value }),
       ),
@@ -178,15 +310,21 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       ),
     };
   }, [setBudget, setWake, setVerification]);
-  const setRole = useCallback(
-    (role: Role, patch: Partial<RoleConfig>) =>
-      setDraft(
-        (current) =>
-          current && {
-            ...current,
-            roles: { ...current.roles, [role]: { ...current.roles[role], ...patch } },
-          },
-      ),
+  // A new Marinero provider keeps only the allowed models it still has.
+  const setRole = useCallback<RoleChange>(
+    (role, patch, models) =>
+      setDraft((current) => {
+        if (!current) return current;
+        const roles = { ...current.roles, [role]: { ...current.roles[role], ...patch } };
+        const budget =
+          role === "marinero" && patch.provider && models?.length
+            ? {
+                ...current.budget,
+                allowedModels: allowedWithin(current.budget.allowedModels, models),
+              }
+            : current.budget;
+        return { ...current, roles, budget };
+      }),
     [],
   );
   const save = useCallback(async () => {
@@ -276,11 +414,18 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             initialValue={String(draft.bodegaRetentionDays)}
             onChangeText={handlers.retention}
           />
-          <SettingsInput
-            label="Modelos permitidos para Marineros"
-            hint="Separados por comas. Vacío: cualquiera"
-            initialValue={draft.budget.allowedModels.join(", ")}
-            onChangeText={handlers.allowedModels}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Modelos permitidos para Marineros">
+        <SettingsCard>
+          <Text style={styles.muted}>
+            Los modelos del proveedor del Marinero. Ninguno marcado: cualquiera.
+          </Text>
+          <AllowedModels
+            provider={draft.roles.marinero.provider}
+            allowed={draft.budget.allowedModels}
+            onChange={handlers.allowedModels}
           />
         </SettingsCard>
       </SettingsSection>
