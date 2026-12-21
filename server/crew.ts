@@ -43,6 +43,11 @@ export const CLOSE_HINT =
 
 export type PaseoApi = PluginHandlerContext["paseo"];
 
+// Where a Capitán created by the harness works. It is not a git repo.
+export function captainHome(root: string, id: string) {
+  return path.join(root, "capitanes", id);
+}
+
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -211,18 +216,18 @@ export class Crew {
 
   // Captains
 
+  // A Capitán is an orchestrator, not tied to any repo: it works from its own folder,
+  // <root>/capitanes/<id>, and picks the repo of each Marinero's workspace.
   async createCaptain(
     paseo: PaseoApi,
-    input: { id: string; domain: string; repo: string; avatarShape?: string; avatarColor?: string },
+    input: { id: string; domain: string; avatarShape?: string; avatarColor?: string },
   ) {
     const state = await this.state();
     if (state.captain(input.id)) throw new CrewError(`Ya existe el Capitán ${input.id}`);
-    const repo = path.resolve(input.repo);
-    if (!existsSync(path.join(repo, ".git"))) {
-      throw new CrewError(`${repo} no es un repo git`);
-    }
     await this.ensureProfiles(paseo);
     const layout = await this.layout();
+    const home = captainHome(layout.root, input.id);
+    await mkdir(home, { recursive: true });
     await seedFiles(
       layout.bitacora,
       [
@@ -236,16 +241,22 @@ export class Crew {
         },
         {
           relative: `domains/${input.domain}/digest.md`,
-          content: `# Dominio ${input.domain}\n\nRepo: ${repo}\n\nResumen del dominio: módulos, interfaces públicas, dependencias y decisiones vigentes.\n`,
+          content: `# Dominio ${input.domain}\n\nResumen del dominio: repos que toca, módulos, interfaces públicas, dependencias y decisiones vigentes.\n`,
         },
       ],
       `Bitácora: alta del Capitán ${input.id}`,
     );
-    const captain = state.insertCaptain({ ...input, repo });
+    const captain = state.insertCaptain({
+      id: input.id,
+      domain: input.domain,
+      home,
+      avatarShape: input.avatarShape,
+      avatarColor: input.avatarColor,
+    });
     const settings = await this.deps.settings();
     const agent = await paseo.agents.create({
       config: { provider: providerFor(settings, "capitan") },
-      cwd: repo,
+      cwd: home,
       title: `Capitán ${input.id}`,
       // A Capitán is not a thread: the app shows it in its own sidebar section, and opens its
       // chat by id. Its Marineros pass background false so they stay ordinary threads.

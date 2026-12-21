@@ -2,17 +2,19 @@
 // (from the repository root). The hook resolves the extensionless imports crew.ts shares with the bundler.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { latestContract } from "./contracts.ts";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
-import { Crew, type PaseoApi } from "./crew.ts";
+import { captainHome, Crew, type PaseoApi } from "./crew.ts";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { type Started, start } from "./harness.ts";
 import type { State } from "./state.ts";
+// @ts-expect-error TS5097: node runs this file directly and needs the extension.
+import { captainsSettings } from "../shared/settings.ts";
 
 const V1 = {
   scope: { allow: ["src/**"], deny: [] },
@@ -82,8 +84,8 @@ beforeEach(async () => {
   ) => {
     station.push({ agentId, text });
   };
-  state.insertCaptain({ id: "capitan-pagos", domain: "pagos", repo: root });
-  state.insertCaptain({ id: "capitan-otro", domain: "otro", repo: root });
+  state.insertCaptain({ id: "capitan-pagos", domain: "pagos", home: root });
+  state.insertCaptain({ id: "capitan-otro", domain: "otro", home: root });
   state.insertTicket({
     id: "T-1",
     kind: "ticket",
@@ -174,4 +176,67 @@ test("an amendment without v1 freezes nothing and tells no one", async () => {
   await assert.rejects(amend(), /no tiene contrato: congela la v1/);
   assert.equal(await latestContract(started.layout.bitacora, "T-1"), null);
   assert.deepEqual(local, []);
+});
+
+// A Crew that can create Capitanes: real settings, no provider profiles to patch, and a Paseo
+// that records the agents it is asked to create.
+function creatingCrew() {
+  const created: { cwd: string; title: string }[] = [];
+  const sent: { agentId: string; text: string }[] = [];
+  const creator = new Crew({
+    started: async () => started,
+    settings: async () => captainsSettings.schema.parse({}),
+    notifications: { send: async () => undefined } as never,
+  });
+  creator.ensureProfiles = async () => undefined;
+  const paseo = {
+    agents: {
+      create: async (options: { cwd: string; title: string }) => {
+        created.push({ cwd: options.cwd, title: options.title });
+        return { id: `agent-${created.length}` };
+      },
+      ref: (agentId: string) => ({
+        send: async (text: string) => {
+          sent.push({ agentId, text });
+        },
+      }),
+    },
+  } as unknown as PaseoApi;
+  return { creator, paseo, created, sent };
+}
+
+test("createCaptain without a repo makes its folder, not a git repo, and starts its agent there", async () => {
+  const { creator, paseo, created } = creatingCrew();
+  const made = await creator.createCaptain(paseo, { id: "capitan-envios", domain: "envios" });
+
+  const home = captainHome(root, "capitan-envios");
+  assert.equal(home, path.join(root, "capitanes", "capitan-envios"));
+  assert.equal(made.home, home);
+  assert.ok(statSync(home).isDirectory());
+  assert.equal(existsSync(path.join(home, ".git")), false);
+  assert.deepEqual(created, [{ cwd: home, title: "Capitán capitan-envios" }]);
+  assert.equal(made.agentId, "agent-1");
+  const digest = readFileSync(
+    path.join(started.layout.bitacora, "domains/envios/digest.md"),
+    "utf8",
+  );
+  assert.doesNotMatch(digest, /Repo:/);
+});
+
+test("COMPAT(captain-repo): a repo an older client still sends is ignored", async () => {
+  const { creator, paseo, created } = creatingCrew();
+  const input = { id: "capitan-viejo", domain: "viejo", repo: "/srv/no-existe" };
+  const made = await creator.createCaptain(paseo, input);
+  assert.equal(made.home, captainHome(root, "capitan-viejo"));
+  assert.equal(created[0].cwd, made.home);
+});
+
+test("a Capitán created with a repo keeps it as its folder and is still woken", async () => {
+  // capitan-pagos was stored with a repo path, as Capitanes were before they had a home.
+  state.setCaptainAgent("capitan-pagos", "agent-pagos");
+  const { creator, paseo, sent } = creatingCrew();
+  const stored = state.captain("capitan-pagos")!;
+  assert.equal(stored.home, root);
+  await creator.tell(paseo, stored, "[Vigía] Latido");
+  assert.deepEqual(sent, [{ agentId: "agent-pagos", text: "[Vigía] Latido" }]);
 });

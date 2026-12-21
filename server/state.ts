@@ -144,6 +144,11 @@ const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
 export interface Captain {
   id: string;
   domain: string;
+  // The Capitán's working folder, <root>/capitanes/<id>. A Capitán has no repo of its own: it
+  // picks the repo of each Marinero's workspace. Stored in the captains.repo column, so a
+  // Capitán created before keeps the repo path it was given and starts the same.
+  home: string;
+  /** @deprecated COMPAT(captain-repo): the same value as `home`, for callers not yet moved. */
   repo: string;
   agentId: string | null;
   createdAt: string;
@@ -332,6 +337,7 @@ function toCaptain(row: Row): Captain {
   return {
     id: str(row.id),
     domain: str(row.domain),
+    home: str(row.repo),
     repo: str(row.repo),
     agentId: strOrNull(row.agent_id),
     createdAt: str(row.created_at),
@@ -475,7 +481,7 @@ export class State {
   insertCaptain(input: {
     id: string;
     domain: string;
-    repo: string;
+    home: string;
     avatarShape?: string;
     avatarColor?: string;
   }): Captain {
@@ -486,7 +492,7 @@ export class State {
       .run(
         input.id,
         input.domain,
-        input.repo,
+        input.home,
         input.avatarShape ?? null,
         input.avatarColor ?? null,
         now(),

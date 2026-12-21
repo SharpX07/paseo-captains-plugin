@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { type AskKind, RETIRED_CONTRACT_ANSWER, State } from "./state.ts";
@@ -41,6 +42,31 @@ test("COMPAT(contract_propose): a pending amendment ask is retired when the stat
     assert.equal(after.ask(other)?.status, "pendiente");
     // Answering it later finds nothing to approve.
     assert.equal(after.closeAsk(amendment, "respondida", "Aprobar"), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("COMPAT(captain-repo): a Capitán row stored with a repo is read as its home, without a migration", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "captains-state-"));
+  try {
+    const file = path.join(dir, "captains.db");
+    const before = new State(file);
+    const version = before.schemaVersion;
+    before.close();
+    // The row an older plugin wrote when a Capitán had a repo.
+    const db = new DatabaseSync(file);
+    db.prepare(
+      "INSERT INTO captains (id, domain, repo, agent_id, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).run("capitan-pagos", "pagos", "/srv/pagos", "agent-1", "2026-01-01T00:00:00.000Z");
+    db.close();
+
+    const after = new State(file);
+    assert.equal(after.schemaVersion, version);
+    const captain = after.captain("capitan-pagos");
+    assert.equal(captain?.home, "/srv/pagos");
+    assert.equal(captain?.agentId, "agent-1");
+    after.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
