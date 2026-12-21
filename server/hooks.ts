@@ -3,6 +3,7 @@ import { admitMarinero, admitModel, hostResources } from "./capitania";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
 import { PROFILE_IDS, roleForProvider, unattendedMode } from "./profiles";
 import { marineroPrompt } from "./prompts";
+import { type Cards, cardTools } from "./cards";
 import type { Replies } from "./replies";
 import { captainTools, marineroTools } from "./tools";
 import type { Vigia } from "./vigia";
@@ -16,6 +17,7 @@ export function registerHooks(
   vigia: Vigia,
   remember: (paseo: PaseoApi) => void,
   replies: Replies,
+  cards: Cards,
 ) {
   // The Capitanía refuses a new Marinero in code: concurrency, budget, memory, disk.
   async function admit(paseo: PaseoApi, state: State, captain: Captain) {
@@ -71,7 +73,7 @@ export function registerHooks(
             ...(request.appendSystemPrompt ?? []),
             await crew.captainPromptFor(captain),
           ],
-          tools: [...request.tools, ...captainTools(crew)],
+          tools: [...request.tools, ...captainTools(crew), ...cardTools(crew, cards)],
         };
       }
 
