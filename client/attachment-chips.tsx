@@ -1,9 +1,19 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  type StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { imageTypeOf, shortAttachmentName } from "../shared/attachments";
 import { readAttachmentRpc } from "../shared/rpc";
+import { ImageViewer } from "./image-viewer";
 import type { Colors } from "./kit";
 import type { PendingAttachment } from "./use-attachments";
 
@@ -149,6 +159,38 @@ function Picture({ styles, uri, label }: { styles: Styles; uri: string | null; l
   );
 }
 
+/** A thumbnail that opens the picture large over the chat when pressed. */
+function ThumbButton({
+  colors,
+  uri,
+  name,
+  style,
+}: {
+  colors: Colors;
+  uri: string | null;
+  name: string;
+  style: StyleProp<ViewStyle>;
+}) {
+  const [open, setOpen] = useState(false);
+  const show = useCallback(() => setOpen(true), []);
+  const hide = useCallback(() => setOpen(false), []);
+  const image = useMemo(() => (open && uri ? { uri, label: name } : null), [open, uri, name]);
+  return (
+    <>
+      <Pressable
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`Abrir ${name}`}
+        disabled={!uri}
+        onPress={show}
+        style={style}
+      >
+        <Picture styles={chipStyles(colors)} uri={uri} label={name} />
+      </Pressable>
+      <ImageViewer image={image} onClose={hide} />
+    </>
+  );
+}
+
 function PendingChip({
   colors,
   item,
@@ -163,9 +205,7 @@ function PendingChip({
   return (
     <View>
       {uri ? (
-        <View style={styles.thumb}>
-          <Picture styles={styles} uri={uri} label={item.name} />
-        </View>
+        <ThumbButton colors={colors} uri={uri} name={item.name} style={styles.thumb} />
       ) : (
         <View style={styles.pill}>
           <Icon name="FileText" size={16} color={colors.foregroundMuted} />
@@ -211,11 +251,7 @@ function SentChip({ colors, path }: { colors: Colors; path: string }) {
   const isImage = imageTypeOf(name) !== null;
   const uri = usePreview(path, isImage);
   if (isImage) {
-    return (
-      <View style={styles.thumbBubble}>
-        <Picture styles={styles} uri={uri} label={name} />
-      </View>
-    );
+    return <ThumbButton colors={colors} uri={uri} name={name} style={styles.thumbBubble} />;
   }
   return (
     <View style={styles.pillInBubble}>

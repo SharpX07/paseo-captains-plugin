@@ -12,11 +12,42 @@ declare const window: {
     options?: { passive: boolean },
   ): void;
   removeEventListener(type: "pointermove", listener: (event: PointerPosition) => void): void;
+  addEventListener(type: "keydown", listener: (event: ViewerEvent) => void, capture: boolean): void;
+  removeEventListener(
+    type: "keydown",
+    listener: (event: ViewerEvent) => void,
+    capture: boolean,
+  ): void;
 };
 declare function btoa(data: string): string;
 declare const document: {
   createElement(tag: "input"): PickerInput;
+  createElement(tag: "div"): Sentinel;
+  body: { appendChild(node: Sentinel): unknown };
 };
+
+// The slices of the DOM that the viewer's Escape and wheel handling read.
+interface Sentinel {
+  popover: string;
+  showPopover(): void;
+  hidePopover(): void;
+  remove(): void;
+}
+
+interface ViewerEvent {
+  key: string;
+  deltaY: number;
+  clientX: number;
+  clientY: number;
+  preventDefault(): void;
+  stopImmediatePropagation(): void;
+}
+
+interface WheelTarget {
+  getBoundingClientRect(): { left: number; top: number };
+  addEventListener(type: "wheel", listener: (event: ViewerEvent) => void, options: object): void;
+  removeEventListener(type: "wheel", listener: (event: ViewerEvent) => void): void;
+}
 
 // The slice of the DOM's File that the chat attachments read.
 export interface WebFile {
@@ -210,10 +241,70 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** Holds an empty, invisible `popover="manual"` element open: Paseo's shortcut engine ignores
+ * Escape while any `:popover-open` element exists (keyboard/internal/dom-popover.web.ts), so
+ * Escape stops interrupting the agent. Returns the way to remove it; without the Popover API
+ * there is nothing to hold. */
+function holdPopoverOpen() {
+  const sentinel = document.createElement("div");
+  sentinel.popover = "manual";
+  try {
+    document.body.appendChild(sentinel);
+    sentinel.showPopover();
+  } catch {
+    sentinel.remove();
+    return () => {};
+  }
+  return () => {
+    try {
+      sentinel.hidePopover();
+    } catch {
+      // Already hidden.
+    }
+    sentinel.remove();
+  };
+}
+
+/** While on, Escape calls `onEscape` and stays out of Paseo's shortcuts: the sentinel popover makes
+ * its keyboard source leave the key alone. Returns the way to stop, which also runs when the
+ * caller unmounts. */
+export function listenForEscape(onEscape: () => void) {
+  if (Platform.OS !== "web") return () => {};
+  const releasePopover = holdPopoverOpen();
+  const onKeyDown = (event: ViewerEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    onEscape();
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+  return () => {
+    window.removeEventListener("keydown", onKeyDown, true);
+    releasePopover();
+  };
+}
+
 // Hover exists only where a mouse-like pointer drives the UI. A touch-first browser (iPad Safari)
 // is web yet cannot hover, so ask the pointer, not the platform. Paseo's own `useRevealsWithoutHover`
 // asks the same media query; the plugin SDK does not expose it. Native has no hover events.
 export function hasFinePointer(): boolean {
   if (Platform.OS !== "web" || typeof window.matchMedia !== "function") return false;
   return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+}
+
+/** Sends the mouse wheel over the node to `onWheel`, the pointer measured from the node's top-left
+ * corner, and keeps the page from scrolling. Returns the way to stop. */
+export function listenForWheel(
+  node: unknown,
+  onWheel: (wheel: { deltaY: number; x: number; y: number }) => void,
+) {
+  if (Platform.OS !== "web" || !node) return () => {};
+  const target = node as WheelTarget;
+  const listener = (event: ViewerEvent) => {
+    event.preventDefault();
+    const box = target.getBoundingClientRect();
+    onWheel({ deltaY: event.deltaY, x: event.clientX - box.left, y: event.clientY - box.top });
+  };
+  target.addEventListener("wheel", listener, { passive: false });
+  return () => target.removeEventListener("wheel", listener);
 }
