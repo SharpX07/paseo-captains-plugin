@@ -13,6 +13,39 @@ export const contractBodySchema = z.object({
 });
 export type ContractBody = z.infer<typeof contractBodySchema>;
 
+// A scope glob is `owner/repo:glob`, which holds only for that repo, or a bare glob, which holds
+// for any repo. A Capitán has no repo of its own, so one ticket can touch several.
+const REPO_GLOB = /^([\w.-]+\/[\w.-]+):(.+)$/;
+
+function globMatches(file: string, glob: string) {
+  return path.matchesGlob(file, glob) || path.matchesGlob(`./${file}`, glob);
+}
+
+// Whether a file of `repo` (owner/repo, or null when unknown) matches any of `globs`.
+export function matchesScope(file: string, repo: string | null, globs: string[]): boolean {
+  return globs.some((glob) => {
+    const prefixed = REPO_GLOB.exec(glob);
+    if (!prefixed) return globMatches(file, glob);
+    return (
+      repo !== null &&
+      prefixed[1].toLowerCase() === repo.toLowerCase() &&
+      globMatches(file, prefixed[2])
+    );
+  });
+}
+
+// Why a file of `repo` breaks the contract's scope, or null when it is in scope. An empty allow
+// list allows everything not denied.
+export function scopeBreach(
+  file: string,
+  repo: string | null,
+  scope: ContractBody["scope"],
+): "deny" | "allow" | null {
+  if (matchesScope(file, repo, scope.deny)) return "deny";
+  if (scope.allow.length > 0 && !matchesScope(file, repo, scope.allow)) return "allow";
+  return null;
+}
+
 export interface Amendment {
   from: number;
   to: number;

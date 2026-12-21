@@ -75,7 +75,7 @@ beforeEach(async () => {
     notifications: { send: async () => undefined } as never,
   });
   told = [];
-  state.insertCaptain({ id: "c1", domain: "web", repo: root });
+  state.insertCaptain({ id: "c1", domain: "web", home: root });
   state.setCaptainAgent("c1", "agent-c1");
   const bodegaDir = path.join(root, "artifacts", AGENT);
   mkdirSync(bodegaDir, { recursive: true });

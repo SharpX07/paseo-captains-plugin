@@ -16,7 +16,10 @@ const ticketId = z
 export const captainSchema = z.object({
   id: z.string(),
   domain: z.string(),
-  repo: z.string(),
+  // The Capitán's working folder, <root>/capitanes/<id>. It has no repo of its own.
+  home: z.string(),
+  // COMPAT(captain-repo): deprecated, the same value as `home`. Read `home`.
+  repo: z.string().optional(),
   agentId: z.string().nullable(),
   createdAt: z.string(),
   // Last time the Vigía or its heartbeat wrote to this Capitán.
@@ -109,7 +112,9 @@ export const createCaptainRpc = defineRpc({
   input: z.object({
     id: slug.describe("Nombre del Capitán, como capitan-pagos"),
     domain: slug.describe("Dominio que gobierna, como pagos"),
-    repo: z.string().trim().min(1).describe("Ruta absoluta del repo del dominio"),
+    // COMPAT(captain-repo): a Capitán has no repo. An older client may still send one; it is
+    // ignored.
+    repo: z.string().optional().describe("En desuso: se ignora"),
     avatarShape: avatarShape.optional(),
     avatarColor: avatarColor.optional(),
   }),

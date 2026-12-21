@@ -4,12 +4,13 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { Contract } from "./contracts";
-import { latestContract } from "./contracts";
+import { latestContract, scopeBreach } from "./contracts";
 import type { Crew, PaseoApi } from "./crew";
 import { commentPr, type PrFacts, prDiff, prFacts } from "./github";
 import { extractJson } from "./json";
 import { providerFor } from "./profiles";
-import type { Captain, Inspection, Marinero, Ticket } from "./state";
+import { findClone, repoOfUrl } from "./repos";
+import type { Captain, Inspection, Marinero, State, Ticket } from "./state";
 
 const INSPECTOR_TIMEOUT_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 3;
@@ -216,6 +217,47 @@ interface Gathered {
   files: string[];
 }
 
+// A stack lives in one repo: each PR stands on the previous PR of its own repo.
+function stackFindings(prs: PrFacts[]): Finding[] {
+  const findings: Finding[] = [];
+  const previous = new Map<string, PrFacts>();
+  for (const pr of prs) {
+    const repo = (repoOfUrl(pr.url) ?? "").toLowerCase();
+    const before = previous.get(repo);
+    previous.set(repo, pr);
+    if (before && pr.base !== before.head) {
+      findings.push({
+        severidad: "bloqueante",
+        archivo: "",
+        detalle: `Los PRs no están apilados en el orden dado: la base del PR #${pr.number} es ${pr.base}, no ${before.head}`,
+      });
+    }
+  }
+  return findings;
+}
+
+// Each PR is checked against the scope of its own repo, taken from its URL.
+function scopeFindings(prs: PrFacts[], contract: Contract): Finding[] {
+  const findings: Finding[] = [];
+  const seen = new Set<string>();
+  for (const pr of prs) {
+    const repo = repoOfUrl(pr.url);
+    for (const { path: file } of pr.files) {
+      const key = `${repo ?? ""}:${file}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const breach = scopeBreach(file, repo, contract.scope);
+      if (!breach) continue;
+      findings.push({
+        severidad: "bloqueante",
+        archivo: file,
+        detalle: `${breach === "deny" ? "Está en scope.deny" : "Está fuera de scope.allow"} del contrato v${contract.version}${repo ? ` (repo ${repo})` : ""}`,
+      });
+    }
+  }
+  return findings;
+}
+
 // Checks that need no model: open PRs, green CI, size, the stack's order and the contract's scope.
 // "esperar" means CI is still running.
 export function precheck(
@@ -252,15 +294,7 @@ export function precheck(
       });
     }
   }
-  for (let index = 1; index < prs.length; index += 1) {
-    if (prs[index].base !== prs[index - 1].head) {
-      findings.push({
-        severidad: "bloqueante",
-        archivo: "",
-        detalle: `Los PRs no están apilados en el orden dado: la base del PR #${prs[index].number} es ${prs[index].base}, no ${prs[index - 1].head}`,
-      });
-    }
-  }
+  findings.push(...stackFindings(prs));
   const manifests = gathered.files.filter((file) => matchesAny(file, MANIFESTS));
   if (manifests.length > 0 && !dependencyAsked) {
     findings.push({
@@ -277,21 +311,7 @@ export function precheck(
       detalle: "El ticket no tiene contrato congelado",
     });
   } else {
-    for (const file of gathered.files) {
-      if (matchesAny(file, contract.scope.deny)) {
-        findings.push({
-          severidad: "bloqueante",
-          archivo: file,
-          detalle: `Está en scope.deny del contrato v${contract.version}`,
-        });
-      } else if (contract.scope.allow.length > 0 && !matchesAny(file, contract.scope.allow)) {
-        findings.push({
-          severidad: "bloqueante",
-          archivo: file,
-          detalle: `Está fuera de scope.allow del contrato v${contract.version}`,
-        });
-      }
-    }
+    findings.push(...scopeFindings(prs, contract));
   }
   if (findings.length > 0) return { kind: "rechazar", findings };
   if (prs.some((pr) => pr.checks === "pendiente")) return { kind: "esperar" };
@@ -336,6 +356,45 @@ async function marineroSection(marineros: Marinero[]): Promise<string> {
   return parts.join("\n\n");
 }
 
+// The AGENTS.md of each repo the PRs touch, from a local clone of it. A repo without a known clone
+// is reviewed from its gh diff alone.
+export async function agentsSection(
+  prs: { url: string }[],
+  checkouts: string[],
+): Promise<{ text: string; clones: string[] }> {
+  const repos = [...new Set(prs.map((pr) => repoOfUrl(pr.url) ?? pr.url))];
+  const parts: string[] = [];
+  const clones: string[] = [];
+  for (const repo of repos) {
+    const clone = await findClone(repo, checkouts);
+    if (!clone) {
+      parts.push(`## ${repo}\n(no hay un clon local: revisa este repo solo con su diff)`);
+      continue;
+    }
+    clones.push(clone);
+    const agentsFile = path.join(clone, "AGENTS.md");
+    const agents = existsSync(agentsFile)
+      ? await excerpt(agentsFile, AGENTS_CHARS)
+      : "(el repo no tiene AGENTS.md)";
+    parts.push(`## ${repo} (clon local en ${clone})\n${agents}`);
+  }
+  return { text: parts.join("\n\n"), clones };
+}
+
+// Checkouts the harness knows on this host: Paseo's git workspaces (project roots first, then
+// worktrees) and the folders of Capitanes created when a Capitán still had a repo.
+async function knownCheckouts(paseo: PaseoApi, state: State): Promise<string[]> {
+  const listed = await paseo.workspaces
+    .list({ includeBackground: true, page: { limit: 500 } })
+    .then((result) => result.entries.filter((entry) => entry.projectKind === "git"))
+    .catch(() => []);
+  return [
+    ...listed.map((entry) => entry.projectRootPath),
+    ...listed.flatMap((entry) => entry.workspaceDirectory ?? []),
+    ...state.captains().map((captain) => captain.home),
+  ];
+}
+
 function inspectorPrompt(input: {
   ticket: Ticket;
   contract: Contract;
@@ -355,7 +414,7 @@ function inspectorPrompt(input: {
     (pr, index) =>
       `## PR #${pr.number} (${index + 1} de ${prs.length} en orden de merge): ${pr.title}\n${pr.head} → ${pr.base}\n\`\`\`diff\n${diffs[index]}\n\`\`\``,
   );
-  return `Eres el Inspector del harness Capitanes: un revisor independiente que no participó en escribir este código. Revisa el diff final contra el contrato vigente: la última versión congelada. El Capitán decide las enmiendas; las de abajo ya rigen. No puedes editar ni ejecutar nada. Puedes leer archivos del repo y de la Bodega con Read, Grep y Glob si necesitas contexto. Responde solo con el JSON pedido, en español.
+  return `Eres el Inspector del harness Capitanes: un revisor independiente que no participó en escribir este código. Revisa el diff final contra el contrato vigente: la última versión congelada. El Capitán decide las enmiendas; las de abajo ya rigen. No puedes editar ni ejecutar nada. Puedes leer archivos de los clones locales de los repos (abajo) y de la Bodega con Read, Grep y Glob si necesitas contexto. Responde solo con el JSON pedido, en español.
 
 Apruebas solo si se cumplen las tres condiciones:
 1. Cada criterio de aceptación, interfaz y test del contrato se cumple; lista cada uno en "contrato".
@@ -383,7 +442,7 @@ ${JSON.stringify({ scope: contract.scope, interfaces: contract.interfaces, accep
 \`\`\`
 Enmiendas: ${amendments}
 
-# AGENTS.md del repo
+# AGENTS.md de cada repo
 ${input.agents}
 
 # Reportes de los Marineros
@@ -608,10 +667,10 @@ export class Inspector {
     const diffs = fullDiffs.map((diff) =>
       diff.length > DIFF_CHARS ? `${diff.slice(0, DIFF_CHARS)}\n…(diff recortado)` : diff,
     );
-    const agentsFile = path.join(captain.repo, "AGENTS.md");
-    const agents = existsSync(agentsFile)
-      ? await excerpt(agentsFile, AGENTS_CHARS)
-      : "(el repo no tiene AGENTS.md)";
+    const { text: agents, clones } = await agentsSection(
+      gathered.prs,
+      await knownCheckouts(paseo, state),
+    );
     const marineros = await marineroSection(
       state.marineros(captain.id).filter((marinero) => marinero.ticketId === ticket.id),
     );
@@ -628,7 +687,8 @@ export class Inspector {
       const agent = await paseo.agents.create({
         // The read-only profile; agent.create.before sets the unattended mode.
         config: { provider: providerFor(settings, "inspector", inspector.model) },
-        cwd: captain.repo,
+        // The first PR's clone; without one, the Capitán's folder.
+        cwd: clones[0] ?? captain.home,
         title: `Inspector ${ticket.id} r${inspection.round}`,
         background: true,
         prompt: inspectorPrompt({ ticket, contract, prs: gathered.prs, diffs, agents, marineros }),

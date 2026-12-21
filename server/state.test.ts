@@ -171,8 +171,8 @@ test("recordTurn keeps every turn of a provider whose cost total never changes",
 
 test("captain notes are taken once, oldest first, and can be put back", () => {
   const state = new State(freshFile());
-  state.insertCaptain({ id: "c1", domain: "web", repo: "/repo" });
-  state.insertCaptain({ id: "c2", domain: "api", repo: "/repo" });
+  state.insertCaptain({ id: "c1", domain: "web", home: "/repo" });
+  state.insertCaptain({ id: "c2", domain: "api", home: "/repo" });
   state.insertCaptainNote("c1", "primera");
   state.insertCaptainNote("c1", "segunda");
   state.insertCaptainNote("c2", "otra");
@@ -194,4 +194,29 @@ test("captain notes are taken once, oldest first, and can be put back", () => {
     ["otra"],
   );
   state.close();
+});
+
+test("COMPAT(captain-repo): a Capitán row stored with a repo is read as its home, without a migration", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "captains-state-"));
+  try {
+    const file = path.join(dir, "captains.db");
+    const before = new State(file);
+    const version = before.schemaVersion;
+    before.close();
+    // The row an older plugin wrote when a Capitán had a repo.
+    const db = new DatabaseSync(file);
+    db.prepare(
+      "INSERT INTO captains (id, domain, repo, agent_id, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).run("capitan-pagos", "pagos", "/srv/pagos", "agent-1", "2026-01-01T00:00:00.000Z");
+    db.close();
+
+    const after = new State(file);
+    assert.equal(after.schemaVersion, version);
+    const captain = after.captain("capitan-pagos");
+    assert.equal(captain?.home, "/srv/pagos");
+    assert.equal(captain?.agentId, "agent-1");
+    after.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
