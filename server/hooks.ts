@@ -137,9 +137,9 @@ export function registerHooks(
 
     // A turn that ends without a report frees the Marinero's slot; the Vigía hears about it and
     // about failures, then decides whether the Capitán wakes now.
-    server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
+    server.addHook("agent.turn.after", async ({ agent, turnId, outcome }, { paseo }) => {
       remember(paseo);
-      await crew.recordTurn(paseo, agent.id, agent.metadata);
+      await crew.recordTurn(paseo, agent.id, agent.metadata, turnId ? `turn:${turnId}` : null);
       const state = await crew.state();
       const marinero = state.marinero(agent.id);
       if (!marinero) return;
