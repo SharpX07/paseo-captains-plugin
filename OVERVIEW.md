@@ -81,9 +81,21 @@ Bajo la raíz configurada (por defecto `$CAPTAINS_ROOT` o `~/harness`):
 | `attachments/`         | Adjuntos del chat, por Capitán, con el nombre saneado                   |
 | `state/harness.sqlite` | Estado: Capitanes, tickets, Asks, Marineros, rondas y consumo           |
 
-El plugin mantiene tres perfiles de proveedor en la configuración del daemon y el del Marinero en
-cada estación. Usa `gh`, con la
-sesión de la máquina, para leer PRs, comentar la guía y mergear.
+El plugin usa `gh`, con la sesión de la máquina, para leer PRs, comentar la guía y mergear.
+
+## Perfiles
+
+El plugin mantiene un perfil de proveedor por rol (`captains-capitan`, `-marinero`, `-inspector`) en
+la configuración del daemon, y el del Marinero en cada estación. Cuando el rol corre
+en Claude Code, carga el entorno del usuario como cualquier agente (ajustes `user`, `project` y
+`local`, sus plugins y los conectores de claude.ai) y solo añade las variables de Claude Code que su
+rol necesita:
+
+- **Capitán.** Trabaja con una ventana de contexto de `roles.capitan.contextWindowTokens` (170 mil
+  por defecto; `null` deja la del modelo). No acepta ventanas de menos de 100 mil.
+  La compactación del Capitán ocurre cerca de 137 mil, derivado de /context (ventana menos búfer).
+- **Inspector.** Escribe la caché a 5 minutos, que cuesta la mitad que la de 1 hora: su agente vive
+  de 1 a 3 minutos.
 
 ## Instalar una flota
 
