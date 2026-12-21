@@ -10,6 +10,8 @@ import { captainsSettings } from "../shared/settings.ts";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { Crew, type PaseoApi } from "./crew.ts";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
+import { stationCwd } from "./stations.ts";
+// @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { type Started, start } from "./harness.ts";
 import type { State } from "./state.ts";
 
@@ -123,4 +125,13 @@ test("the next turn the plugin sends is recorded as another row", async () => {
   state.updateMarinero(AGENT, { status: "hecho" });
   await conclude(fakePaseo());
   assert.equal(usageRows()[0].turns, 2);
+});
+
+test("the Capitán names the repo of a station Marinero", () => {
+  // With the estación's root, owner/repo and a path both land in <root>/<repo folder name>.
+  assert.equal(stationCwd("/srv/repos", "SharpX07/pagos"), "/srv/repos/pagos");
+  assert.equal(stationCwd("/srv/repos", "/home/miguel/pagos/"), "/srv/repos/pagos");
+  // Without it, only the clone's path on the estación says where to work.
+  assert.equal(stationCwd(null, "/home/miguel/pagos"), "/home/miguel/pagos");
+  assert.throws(() => stationCwd(null, "SharpX07/pagos"), /captains\.root/);
 });
