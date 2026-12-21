@@ -15,7 +15,7 @@ import { Crew, type PaseoApi, withNotes } from "./crew.ts";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { type Started, start } from "./harness.ts";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
-import { diffFingerprint, type Verdict } from "./inspector.ts";
+import { diffFingerprint, diffKeepsApproval, type Verdict } from "./inspector.ts";
 import type { Captain, State } from "./state.ts";
 
 const V1 = {
@@ -371,21 +371,28 @@ async function approvedRound(diffs: string[]) {
 test("a new head with the same diff keeps the approval, now for the new head", async () => {
   const h = await approvedRound([DIFF]);
   const rebased = DIFF.replace("@@ -10,6 +10,7 @@", "@@ -42,6 +42,7 @@");
-  assert.equal(
-    await h.crew.inspector.approvalSurvives(h.ticket, ["new-head"], async () => [rebased]),
-    true,
-  );
+  assert.equal(await h.crew.inspector.approvalSurvives(h.ticket, async () => [rebased]), true);
+  await h.crew.inspector.moveApproval(h.ticket.id, ["new-head"]);
   assert.deepEqual(await h.crew.inspector.approvedHeads("T-8"), ["new-head"]);
   assert.equal(h.state.latestInspection("T-8")?.round, 1);
+});
+
+test("asking whether the approval survives writes nothing, so asking twice answers the same", async () => {
+  const h = await approvedRound([DIFF]);
+  const rebased = DIFF.replace("@@ -10,6 +10,7 @@", "@@ -42,6 +42,7 @@");
+  const before = h.state.latestInspection("T-8");
+  const first = await h.crew.inspector.approvalSurvives(h.ticket, async () => [rebased]);
+  const second = await h.crew.inspector.approvalSurvives(h.ticket, async () => [rebased]);
+  assert.equal(first, true);
+  assert.equal(second, first);
+  assert.deepEqual(h.state.latestInspection("T-8"), before);
+  assert.equal(diffKeepsApproval(before, [rebased]), diffKeepsApproval(before, [rebased]));
 });
 
 test("a new head with another diff loses the approval", async () => {
   const h = await approvedRound([DIFF]);
   const edited = DIFF.replace("const y = 2;", "const y = 3;");
-  assert.equal(
-    await h.crew.inspector.approvalSurvives(h.ticket, ["new-head"], async () => [edited]),
-    false,
-  );
+  assert.equal(await h.crew.inspector.approvalSurvives(h.ticket, async () => [edited]), false);
   assert.deepEqual(await h.crew.inspector.approvedHeads("T-8"), ["old-head"]);
 });
 
@@ -393,8 +400,5 @@ test("a round approved before diffs were fingerprinted needs a new round", async
   const h = await approvedRound([DIFF]);
   const legacy = h.state.insertInspection(h.ticket.id);
   h.state.updateInspection(legacy.id, { status: "aprobado", heads: ["old-head"] });
-  assert.equal(
-    await h.crew.inspector.approvalSurvives(h.ticket, ["new-head"], async () => [DIFF]),
-    false,
-  );
+  assert.equal(await h.crew.inspector.approvalSurvives(h.ticket, async () => [DIFF]), false);
 });

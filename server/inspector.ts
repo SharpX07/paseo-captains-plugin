@@ -67,6 +67,14 @@ export function diffFingerprint(diffs: string[]): string {
   return createHash("sha256").update(normalized.join("\0")).digest("hex");
 }
 
+// Whether a round's approval holds for the PRs' current diffs. A rebase that leaves every diff as
+// the Inspector read it keeps it; any other change needs a new round. Rounds approved before diffs
+// were fingerprinted have no hash and never survive.
+export function diffKeepsApproval(latest: Inspection | null, diffs: string[]): boolean {
+  if (latest?.status !== "aprobado" || !latest.diffHash) return false;
+  return diffFingerprint(diffs) === latest.diffHash;
+}
+
 function matchesAny(file: string, globs: string[]): boolean {
   return globs.some((glob) => path.matchesGlob(file, glob) || path.matchesGlob(`./${file}`, glob));
 }
@@ -489,19 +497,23 @@ export class Inspector {
     return latest?.status === "aprobado" ? latest.heads : null;
   }
 
-  // The PRs moved since the approval. A rebase that leaves every diff as the Inspector read it
-  // keeps the approval, now for the new heads; any other change needs a new round.
+  // The PRs moved since the approval: whether it still holds (see diffKeepsApproval). It only
+  // reads; the caller moves the approval with moveApproval.
   async approvalSurvives(
     ticket: Ticket,
-    heads: string[],
     readDiffs: () => Promise<string[]> = () => Promise.all(ticket.prs.map((pr) => prDiff(pr.url))),
   ): Promise<boolean> {
-    const state = await this.crew.state();
-    const latest = state.latestInspection(ticket.id);
+    const latest = (await this.crew.state()).latestInspection(ticket.id);
+    // Without an approval with a hash there is nothing to keep, and no diffs to fetch.
     if (latest?.status !== "aprobado" || !latest.diffHash) return false;
-    if (diffFingerprint(await readDiffs()) !== latest.diffHash) return false;
-    state.updateInspection(latest.id, { heads });
-    return true;
+    return diffKeepsApproval(latest, await readDiffs());
+  }
+
+  // Points the latest approval at the PRs' new heads, after approvalSurvives said it holds.
+  async moveApproval(ticketId: string, heads: string[]) {
+    const state = await this.crew.state();
+    const latest = state.latestInspection(ticketId);
+    if (latest?.status === "aprobado") state.updateInspection(latest.id, { heads });
   }
 
   private async advance(paseo: PaseoApi, id: number) {

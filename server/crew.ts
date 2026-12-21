@@ -603,8 +603,12 @@ export class Crew {
       (pr, index) => pr.state === "OPEN" && pr.headSha !== approved[index],
     );
     if (!moved) return false;
-    const heads = current.map((pr) => pr.headSha);
-    return !(await this.inspector.approvalSurvives(ticket, heads));
+    if (!(await this.inspector.approvalSurvives(ticket))) return true;
+    await this.inspector.moveApproval(
+      ticket.id,
+      current.map((pr) => pr.headSha),
+    );
+    return false;
   }
 
   async answerAsk(paseo: PaseoApi, id: string, answer: string): Promise<Ask> {
