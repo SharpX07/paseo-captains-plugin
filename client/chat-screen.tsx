@@ -35,6 +35,8 @@ import {
 import { PermissionCard } from "./permission-card";
 import type { ChatPermission, PermissionResponse } from "./permission-types";
 import { QuestionCard } from "./question-card";
+import { restoredMessage, restoreIntoDraft } from "./queue-model";
+import { QueueTray } from "./queue-tray";
 import { composerHint, resolveSendBehavior, type SendBehavior, sendLabel } from "./send-behavior";
 import { useAttachments } from "./use-attachments";
 import { type SentImage, useChat } from "./use-chat";
@@ -203,6 +205,7 @@ function buildStyles(c: Colors) {
       paddingTop: 8,
       paddingBottom: 16,
     },
+    queueSlot: { width: "100%", maxWidth: COLUMN, alignSelf: "center" },
     composer: {
       width: "100%",
       maxWidth: COLUMN,
@@ -630,7 +633,7 @@ function Composer({
     [toast],
   );
   const attachments = useAttachments(captainId, showError);
-  const { busy, items, attach, take, putBack } = attachments;
+  const { busy, items, attach, take, putBack, restore: restoreFiles } = attachments;
   const bar = useRef<View>(null);
   // Files pasted or dropped anywhere on the composer attach, on web and Electron.
   useEffect(() => listenForFiles(bar.current, attach), [attach]);
@@ -655,6 +658,16 @@ function Composer({
     [draft, items, busy, running, onSend, take, putBack, toast, setDraft],
   );
   const send = useCallback(() => submit(false), [submit]);
+  // A withdrawn queued message comes back: its text to the draft, ahead of what Miguel has typed
+  // since, and its files as chips.
+  const restore = useCallback(
+    (message: string) => {
+      const { text, paths } = restoredMessage(message);
+      setDraft((current) => restoreIntoDraft(current, text));
+      if (paths.length > 0) void restoreFiles(paths);
+    },
+    [setDraft, restoreFiles],
+  );
   const queue = useCallback(() => submit(true), [submit]);
   // Enter sends on a keyboard; Shift+Enter keeps the newline; Ctrl/Cmd+Enter queues.
   const onKeyPress = useCallback(
@@ -673,6 +686,9 @@ function Composer({
   const hint = composerHint(running, permissionCount);
   return (
     <View ref={bar} style={styles.composerBar}>
+      <View style={styles.queueSlot}>
+        <QueueTray colors={colors} agentId={agentId} onRestore={restore} />
+      </View>
       <View style={styles.composer}>
         {busy > 0 ? <Text style={styles.composerHint}>Subiendo adjuntos…</Text> : null}
         {hint ? (

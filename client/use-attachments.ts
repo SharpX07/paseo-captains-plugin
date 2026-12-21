@@ -7,7 +7,7 @@ import {
   shortAttachmentName,
   tooLargeMessage,
 } from "../shared/attachments";
-import { uploadAttachmentRpc } from "../shared/rpc";
+import { readAttachmentRpc, uploadAttachmentRpc } from "../shared/rpc";
 import { pickFiles, toBase64, type WebFile } from "./web";
 
 // A file waiting in the composer. Images carry their bytes: they are the thumbnail now and travel
@@ -23,6 +23,7 @@ export interface PendingAttachment {
 // the input. Sending turns the chips into `Path:` lines (and images) on the message.
 export function useAttachments(captainId: string, onError: (message: string) => void) {
   const upload = useRpc(uploadAttachmentRpc);
+  const read = useRpc(readAttachmentRpc);
   const [busy, setBusy] = useState(0);
   const [items, setItems] = useState<PendingAttachment[]>([]);
   const nextId = useRef(0);
@@ -79,5 +80,27 @@ export function useAttachments(captainId: string, onError: (message: string) => 
     [],
   );
 
-  return { busy, items, attach, choose, remove, take, putBack };
+  // Brings back the files of a withdrawn queued message: its `Path:` lines name them. Images are
+  // read again so they go out as images, as they did the first time.
+  const restore = useCallback(
+    async (paths: readonly string[]) => {
+      const restored = await Promise.all(
+        paths.map(async (path) => {
+          const file = await read({ path }).catch(() => null);
+          if (!file)
+            onError(`No se pudo leer «${shortAttachmentName(path)}»; se adjunta sin imagen.`);
+          nextId.current += 1;
+          const image =
+            file && AGENT_IMAGE_TYPES.has(file.mimeType)
+              ? { data: file.data, mimeType: file.mimeType }
+              : null;
+          return { id: nextId.current, path, name: shortAttachmentName(path), image };
+        }),
+      );
+      putBack(restored);
+    },
+    [read, onError, putBack],
+  );
+
+  return { busy, items, attach, choose, remove, take, putBack, restore };
 }
