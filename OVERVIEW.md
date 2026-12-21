@@ -49,7 +49,10 @@ decide desde el Buzón y es el único que ordena un merge.
   en esta misma máquina: ver `estacion/` en este repo.
 - **Despertar.** Por defecto, el aviso nativo de Paseo. Con el modo Vigía, los resultados de rutina
   llegan agrupados y los fallos, bloqueos, cambios de contrato y permisos, al instante. Un latido
-  despierta a un Capitán inactivo con tickets en curso.
+  despierta a un Capitán inactivo con tickets en curso. Un aviso que no pide nada, como la
+  aprobación del Inspector, no lo despierta: queda como nota y entra con el próximo mensaje del
+  harness o en el próximo turno que empiece por otra causa. En un turno sin herramientas, esa nota
+  cuesta una llamada más al final del turno.
 - **Contratos.** El Capitán congela la v1 con `contract_freeze` y cada versión nueva con
   `contract_amend`, sin pasar por el Buzón. Cada versión deja una entrada en
   `contracts/<ticket>/CHANGELOG.md` con fecha, motivo y diff, y el harness avisa a los Marineros
@@ -60,7 +63,8 @@ decide desde el Buzón y es el único que ordena un merge.
   orden de merge.
 - **Merge.** Solo cuando Miguel responde «Mergear». El harness mergea PR por PR, actualiza las
   ramas que quedaron atrás y se detiene ante conflictos o CI en rojo. Si los PRs cambiaron desde la
-  aprobación, lanza otra ronda del Inspector.
+  aprobación, lanza otra ronda del Inspector, salvo que los diffs sean los que el Inspector
+  leyó: un rebase que solo mueve posiciones conserva la aprobación.
 - **Spikes.** Terminan en un RFC en la Bitácora. La opción elegida en el Buzón se convierte en
   tickets.
 - **Entre Capitanes.** Solo por `dependency_request`, que abre un ticket en el otro dominio.
@@ -81,9 +85,21 @@ Bajo la raíz configurada (por defecto `$CAPTAINS_ROOT` o `~/harness`):
 | `attachments/`         | Adjuntos del chat, por Capitán, con el nombre saneado                   |
 | `state/harness.sqlite` | Estado: Capitanes, tickets, Asks, Marineros, rondas y consumo           |
 
-El plugin mantiene tres perfiles de proveedor en la configuración del daemon y el del Marinero en
-cada estación. Usa `gh`, con la
-sesión de la máquina, para leer PRs, comentar la guía y mergear.
+El plugin usa `gh`, con la sesión de la máquina, para leer PRs, comentar la guía y mergear.
+
+## Perfiles
+
+El plugin mantiene un perfil de proveedor por rol (`captains-capitan`, `-marinero`, `-inspector`) en
+la configuración del daemon, y el del Marinero en cada estación. Cuando el rol corre
+en Claude Code, carga el entorno del usuario como cualquier agente (ajustes `user`, `project` y
+`local`, sus plugins y los conectores de claude.ai) y solo añade las variables de Claude Code que su
+rol necesita:
+
+- **Capitán.** Trabaja con una ventana de contexto de `roles.capitan.contextWindowTokens` (170 mil
+  por defecto; `null` deja la del modelo). No acepta ventanas de menos de 100 mil.
+  La compactación del Capitán ocurre cerca de 137 mil, derivado de /context (ventana menos búfer).
+- **Inspector.** Escribe la caché a 5 minutos, que cuesta la mitad que la de 1 hora: su agente vive
+  de 1 a 3 minutos.
 
 ## Instalar una flota
 
