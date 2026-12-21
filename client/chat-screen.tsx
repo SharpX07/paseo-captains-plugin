@@ -36,7 +36,8 @@ import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, headerStatus, type Look, lookFor } from "./character";
 import { usePublishGestures } from "./character-gestures";
 import type { Colors } from "./kit";
-import { CopyableRow } from "./message-copy";
+import { CopyableRow, MessageActionsContext } from "./message-copy";
+import { useBookmarks } from "./use-bookmarks";
 import {
   type CaptainOverview,
   errorText,
@@ -341,11 +342,15 @@ function Message({
   // Attachment `Path:` lines show as chips and thumbnails, not as text.
   const sent = useMemo(() => splitAttachmentPaths(row.text), [row.text]);
   const shape = bubbleStyle(styles, mine, row.first, row.last);
+  const message = useMemo(
+    () => ({ rowKey: row.key, at: row.at, from: row.from, text: row.text }),
+    [row.key, row.at, row.from, row.text],
+  );
   if (mine) {
     return (
       <>
         {row.first ? <View style={styles.runStart} /> : null}
-        <CopyableRow colors={colors} text={row.text} mine style={styles.rowRight}>
+        <CopyableRow colors={colors} message={message} style={styles.rowRight}>
           <View style={row.pending ? StyleSheet.compose(shape, styles.pending) : shape}>
             {sent.text ? (
               <Text selectable style={styles.textMine}>
@@ -361,7 +366,7 @@ function Message({
   return (
     <>
       {row.first ? <View style={styles.runStart} /> : null}
-      <CopyableRow colors={colors} text={row.text} mine={false} style={styles.rowLeft}>
+      <CopyableRow colors={colors} message={message} style={styles.rowLeft}>
         <View style={styles.avatarSlot}>
           {row.last ? (
             <CaptainAvatar shape={look.shape} color={look.color} state="idle" size={AVATAR} />
@@ -1185,6 +1190,7 @@ export function ChatScreen({
   const styles = chatStyles(colors);
   const { data, error } = useOverview();
   usePublishGestures(data);
+  const bookmarks = useBookmarks(params.id ?? "");
   const captain = data?.captains.find((item) => item.id === params.id);
   const look = useMemo(
     () => (captain && data ? lookFor(captain, data.asks) : null),
@@ -1201,16 +1207,18 @@ export function ChatScreen({
     );
   }
   return (
-    <CaptainChat
-      key={captain.id}
-      colors={colors}
-      captain={captain}
-      data={data}
-      look={look}
-      compact={layout.compact}
-      navigation={navigation}
-      openScreen={openScreen}
-    />
+    <MessageActionsContext.Provider value={bookmarks.actions}>
+      <CaptainChat
+        key={captain.id}
+        colors={colors}
+        captain={captain}
+        data={data}
+        look={look}
+        compact={layout.compact}
+        navigation={navigation}
+        openScreen={openScreen}
+      />
+    </MessageActionsContext.Provider>
   );
 }
 
