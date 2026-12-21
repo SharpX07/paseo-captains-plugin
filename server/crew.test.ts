@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { latestContract } from "./contracts.ts";
@@ -14,6 +15,8 @@ import { captainsSettings } from "../shared/settings.ts";
 import { Crew, type PaseoApi, withNotes } from "./crew.ts";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { type Started, start } from "./harness.ts";
+// @ts-expect-error TS5097: node runs this file directly and needs the extension.
+import { registerHooks } from "./hooks.ts";
 // @ts-expect-error TS5097: node runs this file directly and needs the extension.
 import { diffFingerprint, diffKeepsApproval, type Verdict } from "./inspector.ts";
 import type { Captain, State } from "./state.ts";
@@ -411,4 +414,72 @@ test("a round approved before diffs were fingerprinted needs a new round", async
   const legacy = h.state.insertInspection(h.ticket.id);
   h.state.updateInspection(legacy.id, { status: "aprobado", heads: ["old-head"] });
   assert.equal(await h.crew.inspector.approvalSurvives(h.ticket, async () => [DIFF]), false);
+});
+
+// Usage accounting end to end: Paseo's usage through turnTokens, and the turn.after hook's turnId
+// as the row's key.
+
+type Hook = (payload: unknown, context: { paseo: PaseoApi }) => Promise<unknown>;
+
+function turnAfterHook() {
+  const hooks: Record<string, Hook> = {};
+  const server = {
+    addHook: (name: string, hook: Hook) => {
+      hooks[name] = hook;
+      return () => undefined;
+    },
+  };
+  const vigia = { observe: async () => undefined, flush: async () => undefined };
+  registerHooks(server as never, crew, vigia as never, () => undefined);
+  return hooks["agent.turn.after"];
+}
+
+function usagePaseo(lastUsage: Record<string, number>): PaseoApi {
+  return {
+    agents: { ref: () => ({ refresh: async () => undefined, lastUsage }) },
+  } as unknown as PaseoApi;
+}
+
+function usageRows() {
+  const db = new DatabaseSync(started.layout.stateFile);
+  const rows = db
+    .prepare(
+      "SELECT agent_id, role, captain_id, input_tokens, fresh_input_tokens, cache_read_tokens, output_tokens, turn_key FROM usage ORDER BY id",
+    )
+    .all();
+  db.close();
+  return rows.map((row) => Object.fromEntries(Object.entries(row)));
+}
+
+test("a turn's usage lands in fresh and cache_read, keyed by the hook's turnId, once", async () => {
+  const hook = turnAfterHook();
+  const paseo = usagePaseo({
+    inputTokens: 8,
+    cachedInputTokens: 41_193,
+    outputTokens: 120,
+    totalCostUsd: 0.05,
+  });
+  const turn = {
+    agent: {
+      id: "inspector-1",
+      metadata: { captains: { role: "inspector", captain: "capitan-pagos" } },
+    },
+    turnId: "t-42",
+    outcome: { kind: "completed" },
+  };
+  await hook(turn, { paseo });
+  await hook(turn, { paseo });
+
+  assert.deepEqual(usageRows(), [
+    {
+      agent_id: "inspector-1",
+      role: "inspector",
+      captain_id: "capitan-pagos",
+      input_tokens: 41_201,
+      fresh_input_tokens: 8,
+      cache_read_tokens: 41_193,
+      output_tokens: 120,
+      turn_key: "turn:t-42",
+    },
+  ]);
 });

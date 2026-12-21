@@ -150,6 +150,16 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX captain_notes_pending ON captain_notes(captain_id) WHERE delivered_at IS NULL;
   `,
+  // input_tokens stays fresh plus cache read, as the budgets read it; the parts get their own
+  // columns. cache_creation_tokens stays 0 until Paseo's usage carries cache writes. turn_key: the
+  // turn a row belongs to, so a turn seen twice is recorded once.
+  `
+  ALTER TABLE usage ADD COLUMN fresh_input_tokens INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage ADD COLUMN cache_creation_tokens INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage ADD COLUMN turn_key TEXT;
+  CREATE UNIQUE INDEX usage_by_turn ON usage(agent_id, turn_key) WHERE turn_key IS NOT NULL;
+  `,
 ];
 
 const TABLES = ["captains", "tickets", "asks", "marineros", "usage"] as const;
@@ -1025,7 +1035,9 @@ export class State {
 
   // Records one finished turn. Claude reports cost as a running total for the provider process,
   // so the turn's cost is the difference from the last total seen; a smaller total means the
-  // process restarted and the whole value belongs to this turn.
+  // process restarted and the whole value belongs to this turn. A turn with a key is recorded
+  // once: the second sighting of the same agent and key returns 0 and leaves the cost cursor
+  // alone. inputTokens is fresh plus cache read.
   recordTurn(input: {
     agentId: string;
     role: string;
@@ -1033,7 +1045,18 @@ export class State {
     inputTokens: number;
     outputTokens: number;
     totalCostUsd: number | null;
+    freshInputTokens?: number;
+    cacheReadTokens?: number;
+    // Null when the caller has no turn identity; such a row is never deduplicated.
+    turnKey?: string | null;
   }): number {
+    const turnKey = input.turnKey ?? null;
+    if (turnKey !== null) {
+      const seen = this.db
+        .prepare("SELECT 1 FROM usage WHERE agent_id = ? AND turn_key = ?")
+        .get(input.agentId, turnKey);
+      if (seen) return 0;
+    }
     let cost = 0;
     if (input.totalCostUsd !== null) {
       const row = this.db
@@ -1050,8 +1073,9 @@ export class State {
     }
     this.db
       .prepare(
-        `INSERT INTO usage (agent_id, role, captain_id, at, input_tokens, output_tokens, cost_usd)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO usage (agent_id, role, captain_id, at, input_tokens, output_tokens, cost_usd,
+          fresh_input_tokens, cache_read_tokens, turn_key)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.agentId,
@@ -1061,6 +1085,9 @@ export class State {
         input.inputTokens,
         input.outputTokens,
         cost,
+        input.freshInputTokens ?? 0,
+        input.cacheReadTokens ?? 0,
+        turnKey,
       );
     return cost;
   }

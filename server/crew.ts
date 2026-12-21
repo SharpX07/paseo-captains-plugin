@@ -43,6 +43,7 @@ export const CLOSE_HINT =
   "Para cerrarlo usa ticket_update con hecho o descartado; en keep pasa los Marineros que quieras conservar con su worktree. El resto se archiva y sus worktrees se liberan. Mientras no lo cierres, sus Marineros y worktrees se quedan como están.";
 
 export type PaseoApi = PluginHandlerContext["paseo"];
+type PaseoAgentUsage = ReturnType<PaseoApi["agents"]["ref"]>["lastUsage"];
 
 // Pending notes go before the message that carries them, oldest first.
 export function withNotes(notes: CaptainNote[], text: string | null): string {
@@ -50,6 +51,20 @@ export function withNotes(notes: CaptainNote[], text: string | null): string {
   const header = "[Harness] Notas desde tu último turno:";
   const body = [header, ...notes.map((item) => item.text)].join("\n");
   return text === null ? body : `${body}\n\n${text}`;
+}
+
+// inputTokens stays fresh plus cache read, as the budgets read it. Paseo's usage does not carry
+// Claude's cache writes yet, so usage.cache_creation_tokens stays at its default 0.
+function turnTokens(usage: PaseoAgentUsage | null) {
+  const fresh = usage?.inputTokens ?? 0;
+  const cacheRead = usage?.cachedInputTokens ?? 0;
+  return {
+    inputTokens: fresh + cacheRead,
+    outputTokens: usage?.outputTokens ?? 0,
+    totalCostUsd: usage?.totalCostUsd ?? null,
+    freshInputTokens: fresh,
+    cacheReadTokens: cacheRead,
+  };
 }
 
 function today() {
@@ -988,7 +1003,13 @@ export class Crew {
 
   // Records a turn of any harness agent. Capitanes and Marineros are known rows; the Inspector and
   // the Práctico carry their role, and the Inspector its Capitán, in the agent's metadata.
-  async recordTurn(paseo: PaseoApi, agentId: string, metadata: Record<string, unknown> = {}) {
+  // turnKey names the turn, so a turn seen twice is recorded once; null when the caller has none.
+  async recordTurn(
+    paseo: PaseoApi,
+    agentId: string,
+    metadata: Record<string, unknown> = {},
+    turnKey: string | null = null,
+  ) {
     const state = await this.state();
     const captain = state.captainByAgent(agentId);
     const marinero = captain ? null : state.marinero(agentId);
@@ -997,14 +1018,12 @@ export class Crew {
     if (!role) return;
     const ref = paseo.agents.ref(agentId);
     await ref.refresh();
-    const usage = ref.lastUsage;
     state.recordTurn({
       agentId,
       role,
       captainId: captain?.id ?? marinero?.captainId ?? tagged.captain ?? null,
-      inputTokens: (usage?.inputTokens ?? 0) + (usage?.cachedInputTokens ?? 0),
-      outputTokens: usage?.outputTokens ?? 0,
-      totalCostUsd: usage?.totalCostUsd ?? null,
+      ...turnTokens(ref.lastUsage),
+      turnKey,
     });
   }
 }
