@@ -11,7 +11,7 @@ async function gh(args: string[]): Promise<string> {
     return stdout;
   } catch (error) {
     const detail = (error as { stderr?: string }).stderr?.trim() || String(error);
-    throw new Error(`gh ${args.slice(0, 2).join(" ")}: ${detail}`);
+    throw new Error(`gh ${args.slice(0, 2).join(" ")}: ${detail}`, { cause: error });
   }
 }
 
