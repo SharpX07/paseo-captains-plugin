@@ -3,6 +3,7 @@ import { admitMarinero, admitModel, hostResources } from "./capitania";
 import { type Crew, CrewError, type PaseoApi } from "./crew";
 import { PROFILE_IDS, roleForProvider, unattendedMode } from "./profiles";
 import { marineroPrompt } from "./prompts";
+import type { Replies } from "./replies";
 import { captainTools, marineroTools } from "./tools";
 import type { Vigia } from "./vigia";
 import type { Captain, State } from "./state";
@@ -14,6 +15,7 @@ export function registerHooks(
   crew: Crew,
   vigia: Vigia,
   remember: (paseo: PaseoApi) => void,
+  replies: Replies,
 ) {
   // The Capitanía refuses a new Marinero in code: concurrency, budget, memory, disk.
   async function admit(paseo: PaseoApi, state: State, captain: Captain) {
@@ -130,10 +132,17 @@ export function registerHooks(
 
     // A turn that ends without a report frees the Marinero's slot; the Vigía hears about it and
     // about failures, then decides whether the Capitán wakes now.
-    server.addHook("agent.turn.after", async ({ agent, outcome }, { paseo }) => {
+    server.addHook("agent.turn.after", async ({ agent, outcome, turnId }, { paseo }) => {
       remember(paseo);
       await crew.recordTurn(paseo, agent.id, agent.metadata);
       const state = await crew.state();
+      const captain = state.captainByAgent(agent.id);
+      if (captain) {
+        await replies
+          .turnEnded(paseo, { captainId: captain.id, agentId: agent.id, turnId, outcome })
+          .catch((error: unknown) => console.error("[captains] reply notification failed", error));
+        return;
+      }
       const marinero = state.marinero(agent.id);
       if (!marinero) return;
       const unreported = marinero.status === "trabajando";

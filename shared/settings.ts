@@ -59,8 +59,12 @@ const DEFAULT_ROOT = proc?.env.CAPTAINS_ROOT || (home ? `${home}/harness` : "har
 const fleetSchema = z.object({ name: z.string().min(1).optional() });
 
 // Push notifications leave through the Expo push service. With hideBody they carry a generic
-// body; the text stays in the Buzón.
-const notificationsSchema = z.object({ hideBody: z.boolean().default(true) });
+// body; the text stays in the Buzón or the chat. replies: a push when a Capitán's turn ends and
+// Miguel does not have its chat on screen.
+const notificationsSchema = z.object({
+  hideBody: z.boolean().default(true),
+  replies: z.boolean().default(true),
+});
 
 export const captainsSettings = defineSettings({
   id: "captains",

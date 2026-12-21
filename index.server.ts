@@ -6,6 +6,7 @@ import { searchFiles } from "./server/files";
 import { Crew, type PaseoApi } from "./server/crew";
 import { start } from "./server/harness";
 import { registerHooks } from "./server/hooks";
+import { Replies } from "./server/replies";
 import { captainCrew, overview, usageHistory } from "./server/overview";
 import { systemStatus } from "./server/system";
 import {
@@ -22,6 +23,7 @@ import {
   readDraftRpc,
   uploadAttachmentRpc,
   usageHistoryRpc,
+  watchChatRpc,
   writeDraftRpc,
 } from "./shared/rpc";
 import { captainsSettings } from "./shared/settings";
@@ -65,8 +67,9 @@ export default function contribute(server: PluginServerContext) {
     paseo = next;
   };
 
+  const replies = new Replies({ settings: () => values, notifications: server.notifications });
   const vigia = crew.vigia;
-  const removeHooks = registerHooks(server, crew, vigia, remember);
+  const removeHooks = registerHooks(server, crew, vigia, remember, replies);
   crew
     .reconcileMergeAsks()
     .catch((error: unknown) => console.error("[captains] merge reconcile failed", error));
@@ -82,6 +85,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(usageHistoryRpc, async (input) => usageHistory(crew, input.days));
   server.handle(markCaptainReadRpc, async (input) => {
     await crew.markCaptainRead(input.id, input.at);
+    return { ok: true };
+  });
+  server.handle(watchChatRpc, async (input) => {
+    replies.watch.report(input.id, input.visible);
     return { ok: true };
   });
   server.handle(retireCaptainRpc, async (input, context) => {
