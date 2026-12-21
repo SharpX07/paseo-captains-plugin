@@ -165,6 +165,13 @@ export const captainCrewRpc = defineRpc({
 });
 export type CrewMember = z.infer<typeof captainCrewRpc.output>["marineros"][number];
 
+// Bytes in (see shared/attachments.ts for the frame), where the daemon saved them out.
+export const uploadAttachmentRpc = defineRpc({
+  name: "captains.attachment.upload",
+  input: z.instanceof(Uint8Array),
+  output: z.object({ path: z.string(), name: z.string(), size: z.number() }),
+});
+
 export const createTicketRpc = defineRpc({
   name: "captains.ticket.create",
   input: z.object({

@@ -8,6 +8,11 @@ const NO_PERMISSIONS: ChatPermission[] = [];
 const POLL_MS = 8_000;
 const REFETCH_DELAY_MS = 200;
 
+export interface SentImage {
+  data: string;
+  mimeType: string;
+}
+
 export interface ChatPermission {
   id: string;
   name: string;
@@ -105,12 +110,15 @@ export function useChat(agentId: string | null) {
   }, [paseo, agentId]);
 
   const send = useCallback(
-    async (text: string, behavior: SendBehavior = "queue") => {
+    async (text: string, behavior: SendBehavior = "queue", images?: SentImage[]) => {
       if (!agentId) return;
       const message = { key: `p${Date.now()}`, text, at: new Date().toISOString() };
       setPending((current) => current.concat(message));
       try {
-        await paseo.agents.ref(agentId).send(text, { activeTurnBehavior: behavior });
+        await paseo.agents.ref(agentId).send(text, {
+          activeTurnBehavior: behavior,
+          ...(images?.length ? { images } : {}),
+        });
       } catch (caught) {
         setPending((current) => current.filter((item) => item.key !== message.key));
         throw caught;

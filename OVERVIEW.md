@@ -24,6 +24,9 @@ decide desde el Buzón y es el único que ordena un merge.
   tus dispositivos. En sus ajustes cambias su personaje, modelo, razonamiento y modo, o lo das de
   baja: se archiva su agente y su historial se conserva. No se da de baja con tickets abiertos ni
   con Marineros trabajando.
+  En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
+  arrastrando: se guardan en el daemon y el texto recibe una línea `Path: <ruta>`; las imágenes
+  además van al agente como imagen mientras esa línea siga en el texto. En el móvil no aparece.
   Sus Marineros se lanzan con `background: false` y sí son hilos normales.
 - **Marineros.** Agentes de Paseo con el perfil `captains-marinero`: no lanzan agentes, no mergean
   y reportan con `report`, siempre con evidencia en la Bodega.
@@ -69,6 +72,7 @@ Bajo la raíz configurada (por defecto `/var/harness`):
 | ---------------------- | ----------------------------------------------------------------------- |
 | `kb/`                  | Bitácora: repo git con planes, reglas, digests, contratos, RFCs y ADRs  |
 | `artifacts/`           | Bodega: evidencia de los Marineros y reportes del Inspector, por ticket |
+| `attachments/`         | Adjuntos del chat, por Capitán, con el nombre saneado                   |
 | `state/harness.sqlite` | Estado: Capitanes, tickets, Asks, Marineros, rondas y consumo           |
 
 El plugin mantiene tres perfiles de proveedor en la configuración del daemon y el del Marinero en

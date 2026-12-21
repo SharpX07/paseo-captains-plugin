@@ -30,7 +30,9 @@ import {
   useOverview,
 } from "./overview";
 import { composerHint, resolveSendBehavior, type SendBehavior, sendLabel } from "./send-behavior";
-import { type ChatPermission, useChat } from "./use-chat";
+import { useAttachments } from "./use-attachments";
+import { type ChatPermission, type SentImage, useChat } from "./use-chat";
+import { canAttachFiles, listenForFiles } from "./web";
 
 const AVATAR = 30;
 const COLUMN = 760;
@@ -258,6 +260,13 @@ function buildStyles(c: Colors) {
       paddingVertical: 8,
       borderWidth: 0,
       backgroundColor: "transparent",
+    },
+    attach: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
     },
     send: {
       width: 36,
@@ -613,6 +622,7 @@ function Composer({
   styles,
   colors,
   name,
+  captainId,
   agentId,
   running,
   permissionCount,
@@ -621,25 +631,39 @@ function Composer({
   styles: Styles;
   colors: Colors;
   name: string;
+  captainId: string;
   agentId: string | null;
   running: boolean;
   permissionCount: number;
-  onSend: (text: string, behavior: SendBehavior) => Promise<void>;
+  onSend: (text: string, behavior: SendBehavior, images?: SentImage[]) => Promise<void>;
 }) {
   const toast = useToast();
   const [draft, setDraft] = useState("");
-  const ready = draft.trim().length > 0;
+  const showError = useCallback(
+    (message: string) => toast.show(message, { variant: "error" }),
+    [toast],
+  );
+  const attachments = useAttachments(captainId, setDraft, showError);
+  const { busy, attach, imagesIn, release } = attachments;
+  const bar = useRef<View>(null);
+  // Files pasted or dropped anywhere on the composer attach, on web and Electron.
+  useEffect(() => listenForFiles(bar.current, attach), [attach]);
+  const ready = draft.trim().length > 0 && busy === 0;
   const submit = useCallback(
     (alternate: boolean) => {
       const text = draft.trim();
-      if (!text) return;
+      if (!text || busy > 0) return;
+      const sent = imagesIn(text);
       setDraft("");
-      onSend(text, resolveSendBehavior(running, alternate)).catch((error: unknown) => {
-        setDraft(text);
-        toast.show(errorText(error), { variant: "error" });
-      });
+      const images = sent.map(({ data, mimeType }) => ({ data, mimeType }));
+      onSend(text, resolveSendBehavior(running, alternate), images)
+        .then(() => release(sent))
+        .catch((error: unknown) => {
+          setDraft(text);
+          toast.show(errorText(error), { variant: "error" });
+        });
     },
-    [draft, running, onSend, toast],
+    [draft, busy, running, onSend, imagesIn, release, toast],
   );
   const send = useCallback(() => submit(false), [submit]);
   const queue = useCallback(() => submit(true), [submit]);
@@ -659,8 +683,9 @@ function Composer({
   );
   const hint = composerHint(running, permissionCount);
   return (
-    <View style={styles.composerBar}>
+    <View ref={bar} style={styles.composerBar}>
       <View style={styles.composer}>
+        {busy > 0 ? <Text style={styles.composerHint}>Subiendo adjuntos…</Text> : null}
         {hint ? (
           <Text style={permissionCount > 0 ? styles.composerWarning : styles.composerHint}>
             {hint}
@@ -682,6 +707,16 @@ function Composer({
           ) : (
             <View style={styles.scroll} />
           )}
+          {canAttachFiles ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Adjuntar archivos"
+              onPress={attachments.choose}
+              style={styles.attach}
+            >
+              <Icon name="Paperclip" size={18} color={colors.foregroundMuted} />
+            </Pressable>
+          ) : null}
           {running && ready ? (
             <Pressable
               accessibilityRole="button"
@@ -961,6 +996,7 @@ function CaptainChat({
           styles={styles}
           colors={colors}
           name={shortName(captain.id)}
+          captainId={captain.id}
           agentId={agentId}
           running={chat.running}
           permissionCount={chat.permissions.length}

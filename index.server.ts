@@ -1,4 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { saveAttachment } from "./server/attachments";
 import { pruneBodega } from "./server/cleanup";
 import { Crew, type PaseoApi } from "./server/crew";
 import { start } from "./server/harness";
@@ -14,6 +15,7 @@ import {
   overviewRpc,
   retireCaptainRpc,
   updateCaptainAvatarRpc,
+  uploadAttachmentRpc,
   usageHistoryRpc,
 } from "./shared/rpc";
 import { captainsSettings } from "./shared/settings";
@@ -81,6 +83,9 @@ export default function contribute(server: PluginServerContext) {
     await crew.retireCaptain(context.paseo, input.id);
     return { ok: true };
   });
+  server.handle(uploadAttachmentRpc, async (frame) =>
+    saveAttachment((await current).layout.root, frame),
+  );
   server.handle(overviewRpc, async (_input, context) => {
     remember(context.paseo);
     return overview(crew, context.paseo);
