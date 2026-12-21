@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildChat, type ChatEntry, type PendingMessage, settlePending } from "./chat-model";
 import type { ChatPermission, PermissionResponse } from "./permission-types";
 import type { SendBehavior } from "./send-behavior";
+import { stopAgent } from "./stop-agent";
 import { latestTasks } from "./task-model";
 
 const TAIL = 200;
@@ -132,6 +133,12 @@ export function useChat(agentId: string | null) {
     [paseo, agentId],
   );
 
+  // Ends the Capitán's turn without losing the chat (stop-agent.ts).
+  const stop = useCallback(async () => {
+    if (!agentId) return;
+    await stopAgent(paseo.agents.ref(agentId));
+  }, [paseo, agentId]);
+
   const rows = useMemo(() => buildChat(page?.entries ?? [], pending), [page, pending]);
   const tasks = useMemo(() => latestTasks(page?.entries ?? []), [page]);
   // When the Capitán last wrote, for the sidebar's unread dot.
@@ -153,6 +160,7 @@ export function useChat(agentId: string | null) {
     running: page?.running ?? false,
     error,
     send,
+    stop,
     respond,
     permissions: page?.permissions ?? NO_PERMISSIONS,
   };
