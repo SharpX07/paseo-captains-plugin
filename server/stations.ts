@@ -16,7 +16,8 @@ import { VIGIA_LABELS } from "./vigia";
 // creates the Marinero with its rules in the first message, watches its turns through the routed
 // API, and turns the block that ends each turn into the same report a local Marinero files.
 export const STATION_FLAG = "captains.station";
-// Where the estación keeps its clones: <root>/<repo folder name>. Without it, the same path as here.
+// Where the estación keeps its clones: <root>/<repo folder name>. Without it, the repo must be
+// given as the clone's path on the estación.
 const ROOT_KEY = "captains.root";
 const MAX_KEY = "captains.maxMarineros";
 const DEFAULT_MAX = 4;
@@ -62,6 +63,17 @@ export function parseStationReport(text: string) {
   const fences = [...text.matchAll(/```json\s*([\s\S]*?)```/g)];
   const raw = fences.length > 0 ? JSON.parse(fences.at(-1)![1]) : extractJson(text);
   return reportSchema.parse(raw);
+}
+
+// The folder of `repo` on an estación. The Capitán names the repo of each Marinero: owner/repo, or
+// the clone's path. With the estación's root, the clone is <root>/<repo folder name>.
+export function stationCwd(root: string | null, repo: string): string {
+  const trimmed = repo.trim().replace(/\/+$/, "");
+  if (root) return path.posix.join(root, path.posix.basename(trimmed));
+  if (path.posix.isAbsolute(trimmed)) return trimmed;
+  throw new Error(
+    `La estación no tiene ${ROOT_KEY}: pasa en repo la ruta absoluta del clon en la estación, no ${repo}`,
+  );
 }
 
 export class Stations {
@@ -116,6 +128,7 @@ export class Stations {
     input: {
       station: string | null;
       ticketId: string | null;
+      repo: string;
       title: string;
       task: string;
       branch: string;
@@ -127,6 +140,7 @@ export class Stations {
     const settings = await this.crew.settings();
     const state = await this.crew.state();
     const station = await this.pick(paseo, input.station, settings.fleet.name);
+    const cwd = stationCwd(station.root, input.repo);
     const model = input.model ?? settings.roles.marinero.model;
     const modelAdmission = admitModel(settings, model);
     if (!modelAdmission.ok) throw new Error(modelAdmission.reason);
@@ -152,7 +166,7 @@ export class Stations {
         provider: providerFor(settings, "marinero", model),
         ...(mode ? { modeId: mode } : {}),
       },
-      cwd: station.root ? path.posix.join(station.root, path.basename(captain.repo)) : captain.repo,
+      cwd,
       worktree: input.existingBranch
         ? { mode: "checkout-branch", branch: input.branch }
         : {

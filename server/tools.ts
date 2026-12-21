@@ -29,8 +29,16 @@ const MESSAGES_IN_INSPECTION = 12;
 
 const contractFields = {
   scope: z.object({
-    allow: z.array(z.string()).min(1).describe("Globs que el trabajo puede tocar"),
-    deny: z.array(z.string()).default([]).describe("Globs que no puede tocar"),
+    allow: z
+      .array(z.string())
+      .min(1)
+      .describe(
+        "Globs que el trabajo puede tocar. owner/repo:glob vale solo en ese repo; un glob sin prefijo vale en cualquiera",
+      ),
+    deny: z
+      .array(z.string())
+      .default([])
+      .describe("Globs que no puede tocar, con o sin prefijo owner/repo:"),
   }),
   interfaces: z.array(z.string()).default([]).describe("Firmas públicas que se crean o cambian"),
   acceptance: z.array(z.string()).min(1).describe("Criterios de aceptación verificables"),
@@ -298,9 +306,15 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
       name: "marinero_estacion",
       title: "Lanzar un Marinero en una estación",
       description:
-        "Lanza un Marinero en una estación, en un worktree que el harness crea ahí. Te aviso cuando termine o se bloquee. La tarea es el initialPrompt completo: objetivo, alcance, criterios, tests. El Marinero no ve la Bodega: pídele que haga push de su rama.",
+        "Lanza un Marinero en una estación, en un worktree del repo que elijas que el harness crea ahí. Te aviso cuando termine o se bloquee. La tarea es el initialPrompt completo: objetivo, alcance, criterios, tests. El Marinero no ve la Bodega: pídele que haga push de su rama.",
       input: z.object({
         ticket: z.string().optional().describe("Tu ticket para este trabajo"),
+        repo: z
+          .string()
+          .min(1)
+          .describe(
+            "Repo en que trabaja: owner/repo (su clon en la carpeta de repos de la estación) o la ruta del clon en la estación",
+          ),
         title: z.string().min(1),
         task: z.string().min(1).describe("La tarea completa para el Marinero"),
         branch: z.string().min(1).describe("Rama de trabajo"),
@@ -325,6 +339,7 @@ export function captainTools(crew: Crew): AgentToolDefinition[] {
           const result = await crew.stations.launch(paseo, captain, {
             station: input.station ?? null,
             ticketId: input.ticket ?? null,
+            repo: input.repo,
             title: input.title,
             task: input.task,
             branch: input.branch,
