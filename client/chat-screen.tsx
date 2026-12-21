@@ -11,7 +11,9 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  type TextInput as NativeTextInput,
   type TextInputKeyPressEventData,
+  type TextInputSelectionChangeEventData,
   View,
 } from "react-native";
 import type { Overview } from "../shared/rpc";
@@ -20,6 +22,7 @@ import { splitAttachmentPaths, withPathLines } from "../shared/attachments";
 import { PendingAttachments, SentAttachments } from "./attachment-chips";
 import { CaptainPanel } from "./captain-panel";
 import type { OpenScreen } from "./captains";
+import { CommandMenu } from "./command-menu";
 import { ChatControls } from "./chat-controls";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, headerStatus, type Look, lookFor } from "./character";
@@ -40,6 +43,7 @@ import { QueueTray } from "./queue-tray";
 import { composerHint, resolveSendBehavior, type SendBehavior, sendLabel } from "./send-behavior";
 import { useAttachments } from "./use-attachments";
 import { type SentImage, useChat } from "./use-chat";
+import { useCommandMenu } from "./use-command-menu";
 import { useDraft } from "./use-draft";
 import { canAttachFiles, listenForFiles } from "./web";
 
@@ -635,6 +639,15 @@ function Composer({
   const attachments = useAttachments(captainId, showError);
   const { busy, items, attach, take, putBack, restore: restoreFiles } = attachments;
   const bar = useRef<View>(null);
+  const input = useRef<NativeTextInput>(null);
+  const focusInput = useCallback(() => input.current?.focus(), []);
+  const menu = useCommandMenu({ agentId, text: draft, setText: setDraft, onPicked: focusInput });
+  const { onSelectionChange: reportCursor } = menu;
+  const onSelectionChange = useCallback(
+    (event: NativeSyntheticEvent<TextInputSelectionChangeEventData>) =>
+      reportCursor(event.nativeEvent.selection.start),
+    [reportCursor],
+  );
   // Files pasted or dropped anywhere on the composer attach, on web and Electron.
   useEffect(() => listenForFiles(bar.current, attach), [attach]);
   const ready = (draft.trim().length > 0 || items.length > 0) && busy === 0;
@@ -669,7 +682,8 @@ function Composer({
     [setDraft, restoreFiles],
   );
   const queue = useCallback(() => submit(true), [submit]);
-  // Enter sends on a keyboard; Shift+Enter keeps the newline; Ctrl/Cmd+Enter queues.
+  // With the `/` menu open its keys come first; otherwise Enter sends on a keyboard, Shift+Enter
+  // keeps the newline and Ctrl/Cmd+Enter queues.
   const onKeyPress = useCallback(
     (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
       const native = event.nativeEvent as TextInputKeyPressEventData & {
@@ -677,17 +691,19 @@ function Composer({
         ctrlKey?: boolean;
         metaKey?: boolean;
       };
+      if (menu.onKey(native.key, () => event.preventDefault())) return;
       if (Platform.OS !== "web" || native.key !== "Enter" || native.shiftKey) return;
       event.preventDefault();
       submit(Boolean(native.ctrlKey || native.metaKey));
     },
-    [submit],
+    [submit, menu],
   );
   const hint = composerHint(running, permissionCount);
   return (
     <View ref={bar} style={styles.composerBar}>
       <View style={styles.queueSlot}>
         <QueueTray colors={colors} agentId={agentId} onRestore={restore} />
+        <CommandMenu colors={colors} menu={menu} />
       </View>
       <View style={styles.composer}>
         {busy > 0 ? <Text style={styles.composerHint}>Subiendo adjuntos…</Text> : null}
@@ -698,10 +714,12 @@ function Composer({
         ) : null}
         <PendingAttachments colors={colors} items={items} onRemove={attachments.remove} />
         <TextInput
+          ref={input}
           accessibilityLabel={`Mensaje para ${name}`}
           value={draft}
           onChangeText={setDraft}
           onKeyPress={onKeyPress}
+          onSelectionChange={onSelectionChange}
           multiline
           placeholder={`Mensaje para ${name}`}
           placeholderTextColor={colors.foregroundMuted}
