@@ -30,12 +30,14 @@ import type { ContextUsage } from "./context-model";
 import { ContextMeter } from "./context-meter";
 import { CrewTrack } from "./crew-track";
 import { FindBar } from "./find-bar";
+import { findNeedle, type Bookmark } from "../shared/bookmarks";
 import { listenForFindKey } from "./find-keys";
 import { useFileLinks } from "./use-file-links";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, headerStatus, type Look, lookFor } from "./character";
 import { usePublishGestures } from "./character-gestures";
 import type { Colors } from "./kit";
+import { BookmarksPanel } from "./bookmarks-panel";
 import { CopyableRow, MessageActionsContext } from "./message-copy";
 import { useBookmarks } from "./use-bookmarks";
 import {
@@ -577,8 +579,10 @@ function Header({
   panelOpen,
   onTogglePanel,
   onFind,
+  onSaved,
 }: {
   onFind: () => void;
+  onSaved: () => void;
   styles: Styles;
   colors: Colors;
   captain: CaptainOverview;
@@ -620,6 +624,14 @@ function Header({
         style={styles.iconButton}
       >
         <Icon name="Search" size={18} color={colors.foregroundMuted} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Mensajes guardados"
+        onPress={onSaved}
+        style={styles.iconButton}
+      >
+        <Icon name="Bookmark" size={18} color={colors.foregroundMuted} />
       </Pressable>
       {onRaw ? (
         <Pressable
@@ -1038,7 +1050,9 @@ function CaptainChat({
   compact,
   navigation,
   openScreen,
+  bookmarks,
 }: {
+  bookmarks: ReturnType<typeof useBookmarks>;
   colors: Colors;
   captain: CaptainOverview;
   data: Overview;
@@ -1054,6 +1068,19 @@ function CaptainChat({
   const find = useFind(chat.rows, chat.loadOlder, chat.canLoadOlder);
   const showFind = find.show;
   useEffect(() => listenForFindKey(showFind), [showFind]);
+  const [savedOpen, setSavedOpen] = useState(false);
+  const toggleSaved = useCallback(() => setSavedOpen((value) => !value), []);
+  const closeSaved = useCallback(() => setSavedOpen(false), []);
+  const setFindQuery = find.setQuery;
+  // A saved message is found like any text, so one further back reads earlier pages.
+  const openBookmark = useCallback(
+    (bookmark: Bookmark) => {
+      setSavedOpen(false);
+      showFind();
+      setFindQuery(findNeedle(bookmark.excerpt));
+    },
+    [showFind, setFindQuery],
+  );
   useCrewRefresh(captain.id, chat.rows);
   // Open by default where there is room for it; on a phone it replaces the chat when opened.
   const [panelOpen, setPanelOpen] = useState(!compact);
@@ -1131,6 +1158,7 @@ function CaptainChat({
           panelOpen={panelOpen}
           onTogglePanel={togglePanel}
           onFind={find.show}
+          onSaved={toggleSaved}
         />
         {find.open ? (
           <FindBar
@@ -1142,6 +1170,17 @@ function CaptainChat({
             onOlder={find.older}
             onNewer={find.newer}
             onClose={find.close}
+          />
+        ) : null}
+        {savedOpen ? (
+          <BookmarksPanel
+            colors={colors}
+            captainId={captain.id}
+            entries={bookmarks.entries}
+            ready={bookmarks.ready}
+            onOpen={openBookmark}
+            onRemove={bookmarks.remove}
+            onClose={closeSaved}
           />
         ) : null}
         <Transcript
@@ -1210,6 +1249,7 @@ export function ChatScreen({
     <MessageActionsContext.Provider value={bookmarks.actions}>
       <CaptainChat
         key={captain.id}
+        bookmarks={bookmarks}
         colors={colors}
         captain={captain}
         data={data}

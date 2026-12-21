@@ -40,7 +40,8 @@ decide desde el Buzón y es el único que ordena un merge.
   propio workspace la primera vez. Las rutas relativas son del repo del Capitán.
   Junto a cada mensaje (con el ratón encima, o con «…» en pantallas táctiles) están Copiar, Guardar y
   Citar. Citar añade el mensaje como cita al composer. Los guardados viven en el daemon, así que
-  valen en todos tus dispositivos.
+  valen en todos tus dispositivos; el marcador de la cabecera los lista con un buscador, y abrir uno
+  lo busca en el chat.
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por
