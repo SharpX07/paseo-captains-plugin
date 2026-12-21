@@ -112,6 +112,25 @@ rol necesita:
 - **Inspector.** Escribe la caché a 5 minutos, que cuesta la mitad que la de 1 hora: su agente vive
   de 1 a 3 minutos.
 
+### Otros proveedores
+
+Ajustes ofrece, por rol, los proveedores que Paseo tiene disponibles y habilitados en el host (sin
+los perfiles `captains-*`) y los modelos de cada uno. Esas variables de Claude Code solo se ponen
+cuando el rol corre en `claude`.
+
+- **Modo desatendido** (Marineros, Inspector, estaciones). Es el modo que Paseo marca `isUnattended`
+  entre los modos reales del proveedor (`listModes`). Si Paseo no responde, se usa la tabla del
+  manifiesto de Paseo: `claude` → `bypassPermissions`, `codex` → `full-access`, `copilot` →
+  `allow-all`, `omp` → `full`. OpenCode y Pi no tienen: corren en su modo por defecto, y el prompt
+  del Capitán no le pide `modeId`.
+- **Práctico.** `default` en Claude; en otro proveedor, su modo de nivel `safe`, o el suyo por defecto.
+- **Hueco: `disallowedTools`.** Paseo solo lo aplica en `claude` (y los perfiles que lo extienden).
+  En `codex`, `copilot`, `opencode`, `pi`, `omp` y los proveedores de plugins, los perfiles
+  `captains-*` no quitan subagentes en proceso, `gh pr merge`, `git push --force`, el CLI de Paseo
+  ni, al Inspector, la escritura y Bash. Sí se aplican las herramientas de Paseo desactivadas
+  (`paseoTools.disabledTools`). Con esos proveedores el merge solo lo bloquea la protección de rama
+  de GitHub, que debe exigir PR y revisión en la rama base.
+
 ## Instalar una flota
 
 Una flota es un harness completo en un host: daemon de Paseo propio, este plugin, Bitácora, Bodega,

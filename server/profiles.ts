@@ -54,8 +54,26 @@ const MARINERO_PASEO_TOOLS_OFF = [
 const READ_ONLY = ["Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"];
 
 // The provider's mode for agents nobody watches. Merges and force pushes stay blocked by the
-// profile's disallowed tools and by branch protection.
-const UNATTENDED_MODE: Record<string, string> = { claude: "bypassPermissions" };
+// profile's disallowed tools (Claude only: other providers ignore them) and by branch protection.
+// Paseo marks that mode isUnattended in the modes it lists; this table mirrors its provider
+// manifest for when the modes cannot be read. OpenCode and Pi have none: they run in their default.
+const UNATTENDED_MODE: Record<string, string> = {
+  claude: "bypassPermissions",
+  codex: "full-access",
+  copilot: "allow-all",
+  omp: "full",
+};
+
+// The mode for an agent that needs no tools and must not run one, like the Práctico: in Claude's
+// "Always ask" a tool request stops the turn unanswered.
+const ATTENDED_MODE: Record<string, string> = { claude: "default", omp: "ask" };
+
+// A mode as Paseo lists it. isUnattended and permissionTier come in the data, not in the SDK type.
+export interface ProviderMode {
+  id: string;
+  isUnattended?: boolean;
+  permissionTier?: string;
+}
 
 // Harness agents load the user's whole environment, like any Paseo agent: Paseo asks Claude Code
 // for the user, project and local settings sources, and the profiles leave that alone. They only
@@ -75,8 +93,41 @@ function capitanEnv(settings: CaptainsSettings): Record<string, string> {
 // turns and keep the default.
 const INSPECTOR_ENV = { FORCE_PROMPT_CACHING_5M: "1" };
 
-export function unattendedMode(provider: string): string | undefined {
-  return UNATTENDED_MODE[provider];
+// With the provider's real modes, a known mode it lacks is never sent, and a provider the table
+// does not know (a plugin, or a profile that extends a built-in) gets the one Paseo marks.
+export function unattendedMode(provider: string, modes?: ProviderMode[]): string | undefined {
+  const known = UNATTENDED_MODE[provider];
+  if (!modes?.length) return known;
+  if (known && modes.some((mode) => mode.id === known)) return known;
+  return modes.find((mode) => mode.isUnattended === true)?.id;
+}
+
+export function attendedMode(provider: string, modes?: ProviderMode[]): string | undefined {
+  const known = ATTENDED_MODE[provider];
+  if (!modes?.length) return known;
+  if (known && modes.some((mode) => mode.id === known)) return known;
+  return modes.find((mode) => mode.permissionTier === "safe")?.id;
+}
+
+// The modes Paseo lists for a provider, or undefined when it cannot say: the table decides then.
+export async function providerModes(
+  paseo: PaseoApi,
+  provider: string,
+): Promise<ProviderMode[] | undefined> {
+  try {
+    const result = await paseo.providers.listModes(provider);
+    return result.error ? undefined : (result.modes as ProviderMode[] | undefined);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function resolveUnattendedMode(paseo: PaseoApi, provider: string) {
+  return unattendedMode(provider, await providerModes(paseo, provider));
+}
+
+export async function resolveAttendedMode(paseo: PaseoApi, provider: string) {
+  return attendedMode(provider, await providerModes(paseo, provider));
 }
 
 export function roleForProvider(provider: string): ProfileRole | null {
