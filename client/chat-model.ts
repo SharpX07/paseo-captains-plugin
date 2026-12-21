@@ -5,6 +5,7 @@ export interface ChatEntry {
   item: { type: string; [key: string]: unknown };
   timestamp: string;
   seqStart: number;
+  seqEnd?: number;
 }
 
 export type ChatRow =

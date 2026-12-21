@@ -5,9 +5,11 @@ import { buildChat, type ChatEntry, type PendingMessage, settlePending } from ".
 import type { ChatPermission, PermissionResponse } from "./permission-types";
 import type { SendBehavior } from "./send-behavior";
 import { stopAgent } from "../shared/stop-agent";
+import { joinPages } from "./find-model";
 import { latestTasks } from "./task-model";
 
 const TAIL = 200;
+const OLDER_PAGE = 200; // entries per earlier page, when find in chat reads back
 const NO_PERMISSIONS: ChatPermission[] = [];
 const POLL_MS = 8_000;
 const REFETCH_DELAY_MS = 200;
@@ -22,7 +24,21 @@ interface Page {
   running: boolean;
   permissions: ChatPermission[];
   usage: ContextUsage | null;
+  start: Cursor | null;
+  hasOlder: boolean;
 }
+
+type Cursor = NonNullable<Awaited<ReturnType<ChatRef["timeline"]["refetch"]>>["startCursor"]>;
+
+// Pages read before the tail, for find in chat. Empty until it asks for them.
+interface Older {
+  entries: ChatEntry[];
+  cursor: Cursor | null;
+  hasOlder: boolean;
+}
+
+const NO_OLDER: Older = { entries: [], cursor: null, hasOlder: true };
+type ChatRef = ReturnType<ReturnType<typeof usePaseo>["agents"]["ref"]>;
 
 const TURN_START = new Set(["turn_started"]);
 const TURN_END = new Set(["turn_completed", "turn_failed", "turn_canceled"]);
@@ -39,8 +55,10 @@ export function useChat(agentId: string | null) {
   const [page, setPage] = useState<Page | null>(null);
   const [pending, setPending] = useState<PendingMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [older, setOlder] = useState<Older>(NO_OLDER);
 
   useEffect(() => {
+    setOlder(NO_OLDER);
     if (!agentId) return undefined;
     const ref = paseo.agents.ref(agentId);
     let alive = true;
@@ -65,6 +83,8 @@ export function useChat(agentId: string | null) {
           running: status === "running" || status === "initializing",
           permissions,
           usage: contextUsage(result.agent?.lastUsage ?? ref.lastUsage),
+          start: result.startCursor ?? null,
+          hasOlder: result.hasOlder,
         });
         setPending((current) => settlePending(current, entries));
         setError(null);
@@ -142,7 +162,31 @@ export function useChat(agentId: string | null) {
     await stopAgent(paseo.agents.ref(agentId));
   }, [paseo, agentId]);
 
-  const rows = useMemo(() => buildChat(page?.entries ?? [], pending), [page, pending]);
+  // Reads one page before the oldest entry shown. False when there is nothing older.
+  const loadOlder = useCallback(async () => {
+    if (!agentId || !page) return false;
+    const cursor = older.entries.length > 0 ? older.cursor : page.start;
+    const more = older.entries.length > 0 ? older.hasOlder : page.hasOlder;
+    if (!cursor || !more) return false;
+    const result = await paseo.agents
+      .ref(agentId)
+      .timeline.refetch({ direction: "before", cursor, limit: OLDER_PAGE });
+    const entries = result.entries as unknown as ChatEntry[];
+    setOlder((current) => ({
+      entries: [...entries, ...current.entries],
+      cursor: result.startCursor ?? null,
+      hasOlder: result.hasOlder,
+    }));
+    return entries.length > 0;
+  }, [paseo, agentId, page, older]);
+
+  // The earlier pages stuck to the live tail; a gap between them drops the earlier pages.
+  const joined = useMemo(() => joinPages(older.entries, page?.entries ?? []), [page, older]);
+  const shown = useMemo(() => joined ?? page?.entries ?? [], [joined, page]);
+  useEffect(() => void (joined === null && setOlder(NO_OLDER)), [joined]);
+  const canLoadOlder = older.entries.length > 0 ? older.hasOlder : (page?.hasOlder ?? false);
+
+  const rows = useMemo(() => buildChat(shown, pending), [shown, pending]);
   const tasks = useMemo(() => latestTasks(page?.entries ?? []), [page]);
   // When the Capitán last wrote, for the sidebar's unread dot.
   const lastCaptainAt = useMemo(() => {
@@ -162,6 +206,8 @@ export function useChat(agentId: string | null) {
     loaded: page !== null,
     running: page?.running ?? false,
     usage: page?.usage ?? null,
+    loadOlder,
+    canLoadOlder,
     error,
     send,
     stop,
