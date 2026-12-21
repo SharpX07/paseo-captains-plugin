@@ -1,7 +1,7 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { readDraftRpc, writeDraftRpc } from "../shared/rpc";
-import { heldDraft, holdDraft } from "./draft-store";
+import { heldDraft, holdDraft, onQuote } from "./draft-store";
 
 const SAVE_DELAY_MS = 500;
 
@@ -62,6 +62,13 @@ export function useDraft(captainId: string) {
       timer.current = setTimeout(flush, value === "" ? 0 : SAVE_DELAY_MS);
     },
     [captainId, flush],
+  );
+  useEffect(
+    () =>
+      onQuote(captainId, (quote) =>
+        setDraft((current) => (current ? `${current}\n\n${quote}` : quote)),
+      ),
+    [captainId, setDraft],
   );
   return [text, setDraft] as const;
 }

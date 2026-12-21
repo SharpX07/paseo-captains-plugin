@@ -32,6 +32,7 @@ import {
 import { cardGetRpc, cardRespondRpc } from "./shared/cards";
 import { locateFileRpc } from "./shared/file-link";
 import { locateFile } from "./server/file-links";
+import { bookmarkSettings } from "./shared/bookmarks";
 import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
 
@@ -40,6 +41,7 @@ const PRUNE_EVERY_MS = 6 * 60 * 60_000;
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(captainsSettings);
+  server.registerSettings(bookmarkSettings);
   const defaults = captainsSettings.schema.parse({});
 
   let values = settings.read().then((read) => (read.status === "ready" ? read.values : defaults));

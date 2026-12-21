@@ -38,6 +38,9 @@ decide desde el Buzón y es el único que ordena un merge.
   En web y Electron, una ruta en sus mensajes abre el archivo (en su línea) o la carpeta en el
   workspace de Paseo que la contiene: el repo, el worktree de un Marinero o la Bodega, que recibe su
   propio workspace la primera vez. Las rutas relativas son del repo del Capitán.
+  Junto a cada mensaje (con el ratón encima, o con «…» en pantallas táctiles) están Copiar, Guardar y
+  Citar. Citar añade el mensaje como cita al composer. Los guardados viven en el daemon, así que
+  valen en todos tus dispositivos.
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por

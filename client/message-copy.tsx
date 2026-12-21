@@ -1,5 +1,13 @@
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Pressable, StyleSheet, type StyleProp, View, type ViewStyle } from "react-native";
 import type { Colors } from "./kit";
 import { errorText } from "./overview";
@@ -31,11 +39,57 @@ function buildStyles(c: Colors) {
       justifyContent: "center",
     },
     icon: { color: c.foregroundMuted },
+    actions: { flexDirection: "row", alignSelf: "center" },
   });
 }
 
-function CopyButton({ colors, text, shown }: { colors: Colors; text: string; shown: boolean }) {
+/** A message the row's buttons act on. */
+export interface RowMessage {
+  rowKey: string;
+  at: string;
+  from: "miguel" | "captain";
+  text: string;
+}
+
+/** Saving and quoting, for the open chat. Without it a row only copies. */
+export interface MessageActions {
+  isSaved(message: RowMessage): boolean;
+  toggleSaved(message: RowMessage): void;
+  quote(message: RowMessage): void;
+}
+export const MessageActionsContext = createContext<MessageActions | null>(null);
+
+function ActionButton({
+  colors,
+  label,
+  icon,
+  active = false,
+  shown,
+  onPress,
+}: {
+  colors: Colors;
+  label: string;
+  icon: string;
+  active?: boolean;
+  shown: boolean;
+  onPress: () => void;
+}) {
   const styles = copyStyles(colors);
+  return (
+    <View style={shown ? styles.slot : StyleSheet.compose(styles.slot, styles.hidden)}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={onPress}
+        style={styles.button}
+      >
+        <Icon name={icon} size={14} color={active ? colors.accent : colors.foregroundMuted} />
+      </Pressable>
+    </View>
+  );
+}
+
+function CopyButton({ colors, text, shown }: { colors: Colors; text: string; shown: boolean }) {
   const toast = useToast();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -57,51 +111,96 @@ function CopyButton({ colors, text, shown }: { colors: Colors; text: string; sho
     timer.current = setTimeout(() => setCopied(false), COPIED_MS);
   }, [text, toast]);
   return (
-    <View style={shown ? styles.slot : StyleSheet.compose(styles.slot, styles.hidden)}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={copied ? "Copiado" : "Copiar mensaje"}
-        onPress={copy}
-        style={styles.button}
-      >
-        <Icon
-          name={copied ? "Check" : "Copy"}
-          size={14}
-          color={copied ? colors.accent : colors.foregroundMuted}
-        />
-      </Pressable>
-    </View>
+    <ActionButton
+      colors={colors}
+      label={copied ? "Copiado" : "Copiar mensaje"}
+      icon={copied ? "Check" : "Copy"}
+      active={copied}
+      shown={shown}
+      onPress={copy}
+    />
   );
 }
 
-// A message row with its copy button beside the bubble, on the side facing the open space (left of
-// Miguel's right-aligned bubbles, right of the Capitán's). The row
-// is a plain View that tracks the pointer and the button is a separate Pressable inside it, so the
-// button stays under the hover target (docs/hover.md). Touch screens cannot hover: the button
-// stays visible there.
+// A message row with its buttons beside the bubble, on the side facing the open space (left of
+// Miguel's right-aligned bubbles, right of the Capitán's): copy, save and quote. The row is a plain
+// View that tracks the pointer and each button is a separate Pressable inside it, so the buttons
+// stay under the hover target (docs/hover.md). Touch screens cannot hover: there a «…» button shows
+// them. A saved message keeps its bookmark visible.
 export function CopyableRow({
   colors,
-  text,
-  mine,
+  message,
   style,
   children,
 }: {
   colors: Colors;
-  text: string;
-  mine: boolean;
+  message: RowMessage;
   style: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
+  const styles = copyStyles(colors);
+  const actions = useContext(MessageActionsContext);
   const [hovered, setHovered] = useState(false);
-  const [alwaysShown] = useState(() => !hasFinePointer());
+  const [touch] = useState(() => !hasFinePointer());
+  const [expanded, setExpanded] = useState(false);
   const enter = useCallback(() => setHovered(true), []);
   const leave = useCallback(() => setHovered(false), []);
-  const button = <CopyButton colors={colors} text={text} shown={hovered || alwaysShown} />;
+  const expand = useCallback(() => setExpanded((value) => !value), []);
+  const toggleSaved = useCallback(() => actions?.toggleSaved(message), [actions, message]);
+  const quote = useCallback(() => {
+    actions?.quote(message);
+    setExpanded(false);
+  }, [actions, message]);
+  // On a touch screen, hidden buttons would still take their room beside the bubble.
+  const folded = touch && !expanded && actions !== null;
+  const shown = touch || hovered;
+  const saved = actions?.isSaved(message) ?? false;
+  const savedButton = actions ? (
+    <ActionButton
+      colors={colors}
+      label={saved ? "Quitar de guardados" : "Guardar mensaje"}
+      icon={saved ? "BookmarkCheck" : "Bookmark"}
+      active={saved}
+      shown={shown || saved}
+      onPress={toggleSaved}
+    />
+  ) : null;
+  const buttons = (
+    <View style={styles.actions}>
+      {touch && actions ? (
+        <ActionButton
+          colors={colors}
+          label="Acciones del mensaje"
+          icon="Ellipsis"
+          shown
+          onPress={expand}
+        />
+      ) : null}
+      {folded ? (
+        saved && savedButton
+      ) : (
+        <>
+          <CopyButton colors={colors} text={message.text} shown={shown} />
+          {savedButton}
+          {actions ? (
+            <ActionButton
+              colors={colors}
+              label="Citar"
+              icon="Quote"
+              shown={shown}
+              onPress={quote}
+            />
+          ) : null}
+        </>
+      )}
+    </View>
+  );
+  const mine = message.from === "miguel";
   return (
     <View style={style} onPointerEnter={enter} onPointerLeave={leave}>
-      {mine ? button : null}
+      {mine ? buttons : null}
       {children}
-      {mine ? null : button}
+      {mine ? null : buttons}
     </View>
   );
 }
