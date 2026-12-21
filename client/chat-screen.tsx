@@ -3,7 +3,6 @@ import { Icon, Markdown, TextInput, useToast } from "@getpaseo/plugin/client/ui"
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  KeyboardAvoidingView,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -46,6 +45,7 @@ import { useAttachments } from "./use-attachments";
 import { type SentImage, useChat } from "./use-chat";
 import { useCommandMenu } from "./use-command-menu";
 import { useDraft } from "./use-draft";
+import { useKeyboardPane } from "./use-keyboard-inset";
 import { canAttachFiles, listenForFiles } from "./web";
 
 const AVATAR = 30;
@@ -830,6 +830,8 @@ function Transcript({
   const follow = useCallback(() => {
     if (pinned.current) scroll.current?.scrollToEnd({ animated: false });
   }, []);
+  // Only phones resize the list for the keyboard; web and desktop keep following content growth alone.
+  const followOnLayout = Platform.OS === "web" ? undefined : follow;
   const lastRow = rows.at(-1);
   const typing = running && !(lastRow?.kind === "message" && lastRow.from === "captain");
   return (
@@ -840,6 +842,7 @@ function Transcript({
       onScroll={onScroll}
       scrollEventThrottle={64}
       onContentSizeChange={follow}
+      onLayout={followOnLayout}
     >
       {loaded && rows.length === 0 ? (
         <View style={styles.empty}>
@@ -927,6 +930,7 @@ function CaptainChat({
   const [panelOpen, setPanelOpen] = useState(!compact);
   const togglePanel = useCallback(() => setPanelOpen((value) => !value), []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
+  const keyboard = useKeyboardPane(styles.chatPane, !(compact && panelOpen));
   const agentId = captain.agentId;
   const onDetail = useCallback(
     () => openScreen({ screenId: "captain", params: { id: captain.id } }),
@@ -974,10 +978,7 @@ function CaptainChat({
   if (compact && panelOpen) return <View style={styles.screen}>{panel}</View>;
   return (
     <View style={styles.split}>
-      <KeyboardAvoidingView
-        style={styles.chatPane}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
+      <View ref={keyboard.ref} style={keyboard.style} onLayout={keyboard.onLayout}>
         <Header
           styles={styles}
           colors={colors}
@@ -1016,7 +1017,7 @@ function CaptainChat({
           permissionCount={chat.permissions.length}
           onSend={chat.send}
         />
-      </KeyboardAvoidingView>
+      </View>
       {panelOpen ? <View style={styles.sidePane}>{panel}</View> : null}
     </View>
   );
