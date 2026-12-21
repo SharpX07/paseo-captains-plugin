@@ -33,7 +33,7 @@ done
 VERSION=${PASEO_VERSION:-$(paseo --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?' | tail -1)}
 [ -n "$VERSION" ] || { echo "no pude leer la versión de paseo: define PASEO_VERSION" >&2; exit 2; }
 # Where the plugin comes from; override only to test a fork or a local clone.
-PLUGIN_SOURCE=${PLUGIN_SOURCE:-git:SharpX07/paseo-captains:captains/plugin}
+PLUGIN_SOURCE=${PLUGIN_SOURCE:-git:SharpX07/paseo-captains-plugin}
 # The pin: the commit of this checkout unless told otherwise. It must exist on the remote.
 [ -n "$PLUGIN_REF" ] || PLUGIN_REF=$(git -C "$(dirname "$0")" rev-parse HEAD 2>/dev/null) ||
   { echo "pasa --plugin-ref: no hay checkout git del que sacar un ref" >&2; exit 64; }
