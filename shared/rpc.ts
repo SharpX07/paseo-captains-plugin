@@ -157,7 +157,7 @@ export const captainCrewRpc = defineRpc({
   output: z.object({
     marineros: z.array(
       marineroSchema.extend({
-        // Paseo's view: null for one on an estación or one Paseo no longer finds.
+        // Paseo's view, through the estación for one that runs there: null when it does not answer.
         live: z
           .object({
             status: z.string(),
@@ -171,6 +171,13 @@ export const captainCrewRpc = defineRpc({
   }),
 });
 export type CrewMember = z.infer<typeof captainCrewRpc.output>["marineros"][number];
+
+// Miguel stops a Marinero's running turn from the crew track; on a station, through the daemon.
+export const stopMarineroRpc = defineRpc({
+  name: "captains.marinero.stop",
+  input: z.object({ agentId: z.string().min(1) }),
+  output: z.object({ ok: z.boolean() }),
+});
 
 // Bytes in (see shared/attachments.ts for the frame), where the daemon saved them out.
 export const uploadAttachmentRpc = defineRpc({

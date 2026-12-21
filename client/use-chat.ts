@@ -4,7 +4,7 @@ import { type ContextUsage, contextUsage } from "./context-model";
 import { buildChat, type ChatEntry, type PendingMessage, settlePending } from "./chat-model";
 import type { ChatPermission, PermissionResponse } from "./permission-types";
 import type { SendBehavior } from "./send-behavior";
-import { stopAgent } from "./stop-agent";
+import { stopAgent } from "../shared/stop-agent";
 import { latestTasks } from "./task-model";
 
 const TAIL = 200;

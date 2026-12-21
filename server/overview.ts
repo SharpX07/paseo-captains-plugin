@@ -3,6 +3,7 @@ import type { Overview } from "../shared/rpc";
 import { type Waiting, waitingOn } from "../shared/waiting";
 import { startOfToday } from "./capitania";
 import type { Crew, PaseoApi } from "./crew";
+import { marineroApi, withTimeout } from "./stop";
 
 async function lastMessage(paseo: PaseoApi, agentId: string) {
   const page = await paseo.agents
@@ -53,13 +54,15 @@ export async function captainCrew(crew: Crew, paseo: PaseoApi, captainId: string
   const archived = all.filter((marinero) => marinero.archivedAt).slice(0, ARCHIVED_SHOWN);
   const marineros = await Promise.all(
     alive.concat(archived).map(async (marinero) => {
-      const refreshed =
-        marinero.archivedAt || marinero.serverId
-          ? null
-          : await paseo.agents
-              .ref(marinero.agentId)
-              .refresh()
-              .catch(() => null);
+      // A station Marinero is read through its station, with a deadline so one offline station
+      // does not hold the whole panel.
+      const refreshed = marinero.archivedAt
+        ? null
+        : await withTimeout(
+            marineroApi(crew, paseo, marinero.serverId ?? null).then((api) =>
+              api.agents.ref(marinero.agentId).refresh(),
+            ),
+          );
       const agent = refreshed?.agent;
       return Object.assign(marinero, {
         live: agent
