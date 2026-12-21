@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { AskView } from "../shared/rpc";
 import { plainPreview } from "./chat-model";
 import { CaptainAvatar, type Look, lookFor, lookLabel } from "./character";
+import { usePublishGestures } from "./character-gestures";
 import { Badge, type Colors } from "./kit";
 import { type CaptainOverview, isUnread, pendingAsks, shortName, useOverview } from "./overview";
 
@@ -116,7 +117,13 @@ function CaptainRow({
         onPress={press}
         style={rowStyle}
       >
-        <CaptainAvatar shape={look.shape} color={look.color} state={look.state} size={AVATAR} />
+        <CaptainAvatar
+          shape={look.shape}
+          color={look.color}
+          state={look.state}
+          size={AVATAR}
+          captainId={captain.id}
+        />
         <View style={styles.text}>
           <View style={styles.top}>
             <Text style={unread ? styles.nameUnread : styles.name} numberOfLines={1}>
@@ -149,6 +156,7 @@ export function CaptainsSidebarItem({ theme, currentScreen, openScreen }: Plugin
   const { colors } = theme;
   const styles = rowStyles(colors);
   const { data } = useOverview();
+  usePublishGestures(data);
   const open = data ? pendingAsks(data.asks) : [];
   const urgent = open.some((ask) => ask.urgent);
   const openBridge = useCallback(() => openScreen({ screenId: "status" }), [openScreen]);

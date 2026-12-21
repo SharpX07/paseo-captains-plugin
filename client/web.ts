@@ -1,8 +1,17 @@
 import { Linking, Platform } from "react-native";
+import { type Gesture, pointerLook } from "./character-events";
 import GrokBot, { type GrokBotState } from "./vendor/grokbot.js";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
-declare const window: { open(url: string, target: string, features: string): unknown };
+declare const window: {
+  open(url: string, target: string, features: string): unknown;
+  addEventListener(
+    type: "pointermove",
+    listener: (event: PointerPosition) => void,
+    options?: { passive: boolean },
+  ): void;
+  removeEventListener(type: "pointermove", listener: (event: PointerPosition) => void): void;
+};
 declare function btoa(data: string): string;
 declare const document: {
   createElement(tag: "input"): PickerInput;
@@ -54,17 +63,48 @@ export interface CharacterOptions {
   state: GrokBotState;
 }
 
+interface PointerPosition {
+  clientX: number;
+  clientY: number;
+}
+
+interface Measurable {
+  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+}
+
+// The vendored library has these, but its typings only cover what the plugin used at first.
+interface GestureBot extends GrokBot {
+  intro(): unknown;
+  shake(): unknown;
+  surprise(): unknown;
+  look(x: number, y: number, hold?: number): unknown;
+}
+
 export interface CharacterHandle {
   update(options: CharacterOptions): void;
+  /** Plays a one-shot move. It runs over the current state and ends back in it. */
+  play(gesture: Gesture): void;
+  /** While on, the eyes follow the pointer; off hands them back to the autonomous glances. */
+  followPointer(active: boolean): void;
   destroy(): void;
 }
+
+// The library ignores the pointer in these states; so does the follow.
+const IGNORES_POINTER: ReadonlySet<GrokBotState> = new Set(["sleeping", "typing", "alert"]);
+// How long one pointer move holds the look. Moving keeps renewing it; stopping lets it lapse.
+const FOLLOW_HOLD_SECONDS = 1.2;
 
 // Mounts an animated character into the DOM node behind a react-native-web View. Native has no DOM,
 // so it gets null and draws the static SVG instead.
 export function mountCharacter(node: unknown, options: CharacterOptions): CharacterHandle | null {
   if (Platform.OS !== "web" || !node) return null;
-  const bot = new GrokBot(node, { ...options, extent: 1.5 });
+  const bot = new GrokBot(node, { ...options, extent: 1.5 }) as GestureBot;
   let current = options;
+  let onMove: ((event: PointerPosition) => void) | null = null;
+  const stopFollowing = () => {
+    if (onMove) window.removeEventListener("pointermove", onMove);
+    onMove = null;
+  };
   return {
     update(next) {
       if (next.shape !== current.shape) bot.setShape(next.shape);
@@ -73,7 +113,41 @@ export function mountCharacter(node: unknown, options: CharacterOptions): Charac
       if (next.state !== current.state) bot.setState(next.state);
       current = next;
     },
+    play(gesture) {
+      switch (gesture) {
+        case "intro":
+          bot.intro();
+          break;
+        case "bounce":
+          bot.bounce();
+          break;
+        case "spin":
+          bot.spin();
+          break;
+        case "shake":
+          bot.shake();
+          break;
+        case "surprise":
+          bot.surprise();
+          break;
+      }
+    },
+    followPointer(active) {
+      if (!active) {
+        stopFollowing();
+        return;
+      }
+      if (onMove) return;
+      onMove = (event) => {
+        if (IGNORES_POINTER.has(current.state)) return;
+        const box = (node as Measurable).getBoundingClientRect();
+        const at = pointerLook(box, event.clientX, event.clientY);
+        bot.look(at.x, at.y, FOLLOW_HOLD_SECONDS);
+      };
+      window.addEventListener("pointermove", onMove, { passive: true });
+    },
     destroy() {
+      stopFollowing();
       bot.destroy();
     },
   };
