@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { saveAttachment } from "./server/attachments";
+import { readAttachment, saveAttachment } from "./server/attachments";
 import { pruneBodega } from "./server/cleanup";
 import { Crew, type PaseoApi } from "./server/crew";
 import { start } from "./server/harness";
@@ -15,6 +15,7 @@ import {
   overviewRpc,
   retireCaptainRpc,
   updateCaptainAvatarRpc,
+  readAttachmentRpc,
   uploadAttachmentRpc,
   usageHistoryRpc,
 } from "./shared/rpc";
@@ -85,6 +86,9 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(uploadAttachmentRpc, async (frame) =>
     saveAttachment((await current).layout.root, frame),
+  );
+  server.handle(readAttachmentRpc, async (input) =>
+    readAttachment((await current).layout.root, input.path),
   );
   server.handle(overviewRpc, async (_input, context) => {
     remember(context.paseo);

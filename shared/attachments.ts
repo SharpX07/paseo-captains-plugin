@@ -58,9 +58,45 @@ export function pathLine(path: string) {
   return `Path: ${path}`;
 }
 
-/** Adds the attachment's path on its own line at the end of the draft. */
-export function appendPathLine(draft: string, path: string) {
-  const line = pathLine(path);
-  if (!draft.trim()) return line;
-  return `${draft.replace(/\s+$/, "")}\n${line}`;
+/** Adds each attachment's path on its own line at the end of the text. */
+export function withPathLines(text: string, paths: readonly string[]) {
+  const lines = paths.map(pathLine).join("\n");
+  if (!lines) return text;
+  const body = text.replace(/\s+$/, "");
+  return body ? `${body}\n${lines}` : lines;
+}
+
+// A saved upload is <root>/attachments/<captainId>/<stamp>-<salt>-<name>. The client does not know
+// the root, so it recognises the folder; the daemon re-checks the real path before reading.
+const ATTACHMENT_PATH_LINE = /^Path: (\/.*\/attachments\/[a-z0-9][a-z0-9-]*\/[^/\n]+)[ \t]*$/gm;
+const STAMP_PREFIX = /^\d{8}-\d{6}-[0-9a-f]{6}-/;
+
+/** The text without its attachment `Path:` lines, and the paths those lines named. */
+export function splitAttachmentPaths(text: string) {
+  const paths: string[] = [];
+  const rest = text.replace(ATTACHMENT_PATH_LINE, (_line, path: string) => {
+    paths.push(path);
+    return "";
+  });
+  return { text: rest.replace(/\n{3,}/g, "\n\n").trim(), paths };
+}
+
+/** The file name without its folder and the stamp and salt the daemon put in front. */
+export function shortAttachmentName(path: string) {
+  const base = path.split("/").pop() ?? path;
+  return base.replace(STAMP_PREFIX, "") || base;
+}
+
+const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+
+/** The image type a file name says, or null when it is not an image the chat can preview. */
+export function imageTypeOf(name: string): string | null {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? null : (MIME_BY_EXTENSION[name.slice(dot + 1).toLowerCase()] ?? null);
 }

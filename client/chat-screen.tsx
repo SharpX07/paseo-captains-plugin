@@ -15,6 +15,8 @@ import {
   View,
 } from "react-native";
 import type { Overview } from "../shared/rpc";
+import { splitAttachmentPaths, withPathLines } from "../shared/attachments";
+import { PendingAttachments, SentAttachments } from "./attachment-chips";
 import { CaptainPanel } from "./captain-panel";
 import type { OpenScreen } from "./captains";
 import { ChatControls } from "./chat-controls";
@@ -310,14 +312,18 @@ function bubbleStyle(styles: Styles, mine: boolean, first: boolean, last: boolea
 
 function Message({
   styles,
+  colors,
   row,
   look,
 }: {
   styles: Styles;
+  colors: Colors;
   row: Extract<ChatRow, { kind: "message" }>;
   look: Look;
 }) {
   const mine = row.from === "miguel";
+  // Attachment `Path:` lines show as chips and thumbnails, not as text.
+  const sent = useMemo(() => splitAttachmentPaths(row.text), [row.text]);
   const shape = bubbleStyle(styles, mine, row.first, row.last);
   if (mine) {
     return (
@@ -325,9 +331,12 @@ function Message({
         {row.first ? <View style={styles.runStart} /> : null}
         <View style={styles.rowRight}>
           <View style={row.pending ? StyleSheet.compose(shape, styles.pending) : shape}>
-            <Text selectable style={styles.textMine}>
-              {row.text}
-            </Text>
+            {sent.text ? (
+              <Text selectable style={styles.textMine}>
+                {sent.text}
+              </Text>
+            ) : null}
+            <SentAttachments colors={colors} paths={sent.paths} />
           </View>
         </View>
       </>
@@ -517,7 +526,7 @@ function ChatRowView({
         />
       );
     case "message":
-      return <Message styles={styles} row={row} look={look} />;
+      return <Message styles={styles} colors={colors} row={row} look={look} />;
     case "event":
       return <EventMarker styles={styles} row={row} />;
     case "tools":
@@ -643,27 +652,30 @@ function Composer({
     (message: string) => toast.show(message, { variant: "error" }),
     [toast],
   );
-  const attachments = useAttachments(captainId, setDraft, showError);
-  const { busy, attach, imagesIn, release } = attachments;
+  const attachments = useAttachments(captainId, showError);
+  const { busy, items, attach, take, putBack } = attachments;
   const bar = useRef<View>(null);
   // Files pasted or dropped anywhere on the composer attach, on web and Electron.
   useEffect(() => listenForFiles(bar.current, attach), [attach]);
-  const ready = draft.trim().length > 0 && busy === 0;
+  const ready = (draft.trim().length > 0 || items.length > 0) && busy === 0;
   const submit = useCallback(
     (alternate: boolean) => {
-      const text = draft.trim();
-      if (!text || busy > 0) return;
-      const sent = imagesIn(text);
+      const typed = draft.trim();
+      if ((!typed && items.length === 0) || busy > 0) return;
+      const sent = take();
       setDraft("");
-      const images = sent.map(({ data, mimeType }) => ({ data, mimeType }));
-      onSend(text, resolveSendBehavior(running, alternate), images)
-        .then(() => release(sent))
-        .catch((error: unknown) => {
-          setDraft(text);
-          toast.show(errorText(error), { variant: "error" });
-        });
+      const text = withPathLines(
+        typed,
+        sent.map((item) => item.path),
+      );
+      const images = sent.flatMap((item) => item.image ?? []);
+      onSend(text, resolveSendBehavior(running, alternate), images).catch((error: unknown) => {
+        setDraft(typed);
+        putBack(sent);
+        toast.show(errorText(error), { variant: "error" });
+      });
     },
-    [draft, busy, running, onSend, imagesIn, release, toast],
+    [draft, items, busy, running, onSend, take, putBack, toast],
   );
   const send = useCallback(() => submit(false), [submit]);
   const queue = useCallback(() => submit(true), [submit]);
@@ -691,6 +703,7 @@ function Composer({
             {hint}
           </Text>
         ) : null}
+        <PendingAttachments colors={colors} items={items} onRemove={attachments.remove} />
         <TextInput
           accessibilityLabel={`Mensaje para ${name}`}
           value={draft}

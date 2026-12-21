@@ -172,6 +172,13 @@ export const uploadAttachmentRpc = defineRpc({
   output: z.object({ path: z.string(), name: z.string(), size: z.number() }),
 });
 
+// The bytes of one saved attachment, as base64: only paths inside <root>/attachments are read.
+export const readAttachmentRpc = defineRpc({
+  name: "captains.attachment.read",
+  input: z.object({ path: z.string().min(1) }),
+  output: z.object({ name: z.string(), mimeType: z.string(), data: z.string() }),
+});
+
 export const createTicketRpc = defineRpc({
   name: "captains.ticket.create",
   input: z.object({

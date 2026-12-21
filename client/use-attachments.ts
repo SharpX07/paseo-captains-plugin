@@ -2,43 +2,49 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { useCallback, useRef, useState } from "react";
 import {
   AGENT_IMAGE_TYPES,
-  appendPathLine,
   encodeUpload,
   MAX_ATTACHMENT_BYTES,
-  pathLine,
+  shortAttachmentName,
   tooLargeMessage,
 } from "../shared/attachments";
 import { uploadAttachmentRpc } from "../shared/rpc";
 import { pickFiles, toBase64, type WebFile } from "./web";
 
-export interface AttachedImage {
+// A file waiting in the composer. Images carry their bytes: they are the thumbnail now and travel
+// with the message as an image when it goes out.
+export interface PendingAttachment {
+  id: number;
   path: string;
-  data: string;
-  mimeType: string;
+  name: string;
+  image: { data: string; mimeType: string } | null;
 }
 
-// Files attached to a Capitán's chat message: each one goes to the daemon, its path lands in the
-// draft, and images are kept to travel with the message as images too.
-export function useAttachments(
-  captainId: string,
-  addToDraft: (change: (draft: string) => string) => void,
-  onError: (message: string) => void,
-) {
+// Files attached to a Capitán's chat message: each one goes to the daemon and waits as a chip above
+// the input. Sending turns the chips into `Path:` lines (and images) on the message.
+export function useAttachments(captainId: string, onError: (message: string) => void) {
   const upload = useRpc(uploadAttachmentRpc);
   const [busy, setBusy] = useState(0);
-  const images = useRef<AttachedImage[]>([]);
+  const [items, setItems] = useState<PendingAttachment[]>([]);
+  const nextId = useRef(0);
 
   const attachOne = useCallback(
     async (file: WebFile) => {
       if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(tooLargeMessage(file.name, file.size));
       const bytes = new Uint8Array(await file.arrayBuffer());
       const saved = await upload(encodeUpload({ captainId, name: file.name }, bytes));
-      if (AGENT_IMAGE_TYPES.has(file.type)) {
-        images.current.push({ path: saved.path, data: toBase64(bytes), mimeType: file.type });
-      }
-      addToDraft((draft) => appendPathLine(draft, saved.path));
+      const image = AGENT_IMAGE_TYPES.has(file.type)
+        ? { data: toBase64(bytes), mimeType: file.type }
+        : null;
+      nextId.current += 1;
+      const item = {
+        id: nextId.current,
+        path: saved.path,
+        name: shortAttachmentName(saved.path),
+        image,
+      };
+      setItems((current) => current.concat(item));
     },
-    [upload, captainId, addToDraft],
+    [upload, captainId],
   );
 
   const attach = useCallback(
@@ -58,16 +64,20 @@ export function useAttachments(
   );
 
   const choose = useCallback(async () => attach(await pickFiles()), [attach]);
-
-  // The images whose Path line is still in the text: deleting the line drops the image.
-  const imagesIn = useCallback(
-    (text: string) => images.current.filter((image) => text.includes(pathLine(image.path))),
+  const remove = useCallback(
+    (id: number) => setItems((current) => current.filter((item) => item.id !== id)),
     [],
   );
-  // Forgets the images a send took, once it went out.
-  const release = useCallback((sent: readonly AttachedImage[]) => {
-    images.current = images.current.filter((image) => !sent.includes(image));
-  }, []);
+  // Hands the chips to a send. A failed send puts them back.
+  const take = useCallback(() => {
+    const taken = items;
+    setItems([]);
+    return taken;
+  }, [items]);
+  const putBack = useCallback(
+    (taken: readonly PendingAttachment[]) => setItems((current) => taken.concat(current)),
+    [],
+  );
 
-  return { busy, attach, choose, imagesIn, release };
+  return { busy, items, attach, choose, remove, take, putBack };
 }

@@ -1,7 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { decodeUpload, MAX_ATTACHMENT_BYTES, tooLargeMessage } from "../shared/attachments";
+import {
+  decodeUpload,
+  imageTypeOf,
+  MAX_ATTACHMENT_BYTES,
+  shortAttachmentName,
+  tooLargeMessage,
+} from "../shared/attachments";
 
 const NAME_LIMIT = 100;
 const CAPTAIN_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -55,4 +61,35 @@ export async function saveAttachment(
   await mkdir(folder, { recursive: true });
   await writeFile(file, bytes, { flag: "wx" });
   return { path: file, name, size: bytes.byteLength };
+}
+
+export interface ReadAttachment {
+  name: string;
+  mimeType: string;
+  data: string;
+}
+
+const OUTSIDE = "Ese archivo no es un adjunto.";
+
+/** Reads a saved attachment. Only a real path inside <root>/attachments is read: `..` and symlinks
+ * that lead out resolve to their target first, so they fail the check. */
+export async function readAttachment(root: string, requested: string): Promise<ReadAttachment> {
+  if (!path.isAbsolute(requested)) throw new Error(OUTSIDE);
+  const base = await realpath(path.join(root, "attachments")).catch(() => {
+    throw new Error(OUTSIDE);
+  });
+  const real = await realpath(requested).catch(() => {
+    throw new Error(OUTSIDE);
+  });
+  if (!real.startsWith(base + path.sep)) throw new Error(OUTSIDE);
+  const info = await stat(real);
+  if (!info.isFile()) throw new Error(OUTSIDE);
+  if (info.size > MAX_ATTACHMENT_BYTES)
+    throw new Error(tooLargeMessage(path.basename(real), info.size));
+  const name = shortAttachmentName(real);
+  return {
+    name,
+    mimeType: imageTypeOf(name) ?? "application/octet-stream",
+    data: (await readFile(real)).toString("base64"),
+  };
 }
