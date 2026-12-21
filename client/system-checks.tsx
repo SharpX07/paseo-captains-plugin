@@ -338,7 +338,7 @@ export function SystemChecks({
                   value={
                     data.privacy.hideBody
                       ? "cuerpo genérico (hideBody activo)"
-                      : "con el texto de la pregunta (hideBody apagado)"
+                      : "con el texto de la pregunta o la respuesta (hideBody apagado)"
                   }
                 />
               </>

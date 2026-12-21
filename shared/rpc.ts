@@ -128,6 +128,13 @@ export const markCaptainReadRpc = defineRpc({
   output: z.object({ ok: z.boolean() }),
 });
 
+// The app has this Capitán's chat on screen (or no longer does), so its replies don't push.
+export const watchChatRpc = defineRpc({
+  name: "captains.chat.watch.update",
+  input: z.object({ id: z.string(), visible: z.boolean() }),
+  output: z.object({ ok: z.boolean() }),
+});
+
 export const retireCaptainRpc = defineRpc({
   name: "captains.captain.retire",
   input: z.object({ id: z.string() }),

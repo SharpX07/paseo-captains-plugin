@@ -47,6 +47,7 @@ import { TaskPill } from "./task-pill";
 import type { TaskRow } from "./task-model";
 import { useAttachments } from "./use-attachments";
 import { type SentImage, useChat } from "./use-chat";
+import { useChatWatch } from "./use-chat-watch";
 import { useCommandMenu } from "./use-command-menu";
 import { useDraft } from "./use-draft";
 import { useKeyboardPane } from "./use-keyboard-inset";
@@ -970,6 +971,7 @@ function CaptainChat({
   const styles = chatStyles(colors);
   const chat = useChat(captain.agentId);
   useMarkRead(captain, chat.lastCaptainAt);
+  useChatWatch(captain.id);
   useCrewRefresh(captain.id, chat.rows);
   // Open by default where there is room for it; on a phone it replaces the chat when opened.
   const [panelOpen, setPanelOpen] = useState(!compact);

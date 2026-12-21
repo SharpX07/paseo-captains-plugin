@@ -24,6 +24,9 @@ decide desde el Buzón y es el único que ordena un merge.
   tus dispositivos. En sus ajustes cambias su personaje, modelo, razonamiento y modo, o lo das de
   baja: se archiva su agente y su historial se conserva. No se da de baja con tickets abiertos ni
   con Marineros trabajando.
+  Cuando el Capitán termina un turno y no tienes su chat en pantalla, llega un push que abre el
+  chat (`notifications.replies`, activo por defecto). Un turno detenido o que solo dice que no hay
+  nada que reportar no avisa. El botón rojo de Stop corta el turno en curso sin perder el chat.
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por
@@ -143,8 +146,9 @@ de la flota: amarillo si no son estación o no declaran flota, rojo si declaran 
 quiera saltárselo. Con eso en mente:
 
 - **Push.** Salen por el servicio de Expo. Con `notifications.hideBody` (activo por defecto) el
-  cuerpo de las preguntas de `ask_human` y del aviso de presupuesto es genérico; el texto se lee en
-  el Buzón y en Consumo. Sistema muestra si `hideBody` está activo.
+  cuerpo de las preguntas de `ask_human`, del aviso de presupuesto y de las respuestas del Capitán
+  es genérico; el texto se lee en el Buzón, en Consumo y en el chat. Sistema muestra si `hideBody`
+  está activo.
 - **Estaciones.** Con `fleet.name`, lanzar un Marinero exige que la estación declare la misma flota
   (`captains.fleet`); una sin flota o de otra se rechaza con un error. `estaciones`, el error de
   nombre desconocido y Sistema solo nombran las de la flota. Sin `fleet.name` nada cambia.
