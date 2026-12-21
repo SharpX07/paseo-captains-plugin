@@ -1,7 +1,7 @@
 # Estación microVM
 
 Una estación del harness Capitanes dentro de una microVM Firecracker. El plugin la trata como
-cualquier estación: un host conectado con `captains.station=true` (ver `../plugin/OVERVIEW.md`).
+cualquier estación: un host conectado con `captains.station=true` (ver `../OVERVIEW.md`).
 
 - `build.sh` arma `$CAPTAINS_STATE/microvm/rootfs.ext4` (por defecto `~/harness`) con el node, gh, Claude Code y CLI de Paseo
   de esta máquina sobre Ubuntu 24.04, y baja Firecracker y el kernel de invitado.
