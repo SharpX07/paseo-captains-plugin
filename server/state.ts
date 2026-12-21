@@ -231,6 +231,10 @@ export const ASK_KINDS = [
   "otro",
 ] as const;
 export type AskKind = (typeof ASK_KINDS)[number];
+
+// COMPAT(contract_propose): added with contract_amend, remove after 2027-03-01.
+export const RETIRED_CONTRACT_ANSWER =
+  "Retirada: las enmiendas de contrato ya no pasan por el Buzón; el Capitán las congela con contract_amend.";
 export type AskStatus = "pendiente" | "respondida" | "retirada";
 
 export interface Ask {
@@ -249,7 +253,7 @@ export interface Ask {
   createdAt: string;
   answeredAt: string | null;
   expiresAt: string | null;
-  // A contract amendment waiting for approval: the body the harness freezes if Miguel approves.
+  // What the harness acts on when Miguel answers, such as the RFC of a spike.
   proposal: unknown;
 }
 
@@ -435,6 +439,18 @@ export class State {
     this.db = new DatabaseSync(file);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.migrate();
+    this.retireContractAsks();
+  }
+
+  // COMPAT(contract_propose): added with contract_amend, remove after 2027-03-01. Contract
+  // amendments no longer wait for Miguel, so an amendment ask left pending by an older plugin is
+  // closed: the Capitán freezes the version itself with contract_amend.
+  private retireContractAsks(): void {
+    this.db
+      .prepare(
+        "UPDATE asks SET status = 'retirada', answer = ?, answered_at = ? WHERE kind = 'contrato' AND status = 'pendiente'",
+      )
+      .run(RETIRED_CONTRACT_ANSWER, now());
   }
 
   get schemaVersion(): number {
@@ -926,6 +942,16 @@ export class State {
 
   markCaptainWoken(captainId: string): void {
     this.db.prepare("UPDATE captains SET woken_at = ? WHERE id = ?").run(now(), captainId);
+  }
+
+  // A ticket's Marineros that are not archived, working or idle.
+  liveMarinerosOfTicket(ticketId: string): Marinero[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM marineros WHERE ticket_id = ? AND archived_at IS NULL ORDER BY created_at",
+      )
+      .all(ticketId) as Row[];
+    return rows.map(toMarinero);
   }
 
   // Marineros of a Capitán that still hold a runtime.
