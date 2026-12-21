@@ -30,6 +30,8 @@ import {
   writeDraftRpc,
 } from "./shared/rpc";
 import { cardGetRpc, cardRespondRpc } from "./shared/cards";
+import { locateFileRpc } from "./shared/file-link";
+import { locateFile } from "./server/file-links";
 import { captainsSettings } from "./shared/settings";
 import { statusRpc } from "./shared/status";
 
@@ -129,6 +131,9 @@ export default function contribute(server: PluginServerContext) {
     if (!captain) throw new Error(`No existe el Capitán ${input.captainId}`);
     return { entries: await searchFiles(captain.repo, input.query) };
   });
+  server.handle(locateFileRpc, async (input, context) =>
+    locateFile(crew, context.paseo, (await current).layout.bodega, input),
+  );
   server.handle(overviewRpc, async (_input, context) => {
     remember(context.paseo);
     return overview(crew, context.paseo);

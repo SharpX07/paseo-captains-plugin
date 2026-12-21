@@ -31,6 +31,7 @@ import { ContextMeter } from "./context-meter";
 import { CrewTrack } from "./crew-track";
 import { FindBar } from "./find-bar";
 import { listenForFindKey } from "./find-keys";
+import { useFileLinks } from "./use-file-links";
 import { type ChatRow, clockTime } from "./chat-model";
 import { CaptainAvatar, headerStatus, type Look, lookFor } from "./character";
 import { usePublishGestures } from "./character-gestures";
@@ -1054,6 +1055,7 @@ function CaptainChat({
   const togglePanel = useCallback(() => setPanelOpen((value) => !value), []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
   const keyboard = useKeyboardPane(styles.chatPane, !(compact && panelOpen));
+  useFileLinks(captain.id, keyboard.ref, navigation);
   const agentId = captain.agentId;
   const onDetail = useCallback(
     () => openScreen({ screenId: "captain", params: { id: captain.id } }),

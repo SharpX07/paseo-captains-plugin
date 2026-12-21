@@ -3,11 +3,13 @@ import { bridgeScreen } from "./client/bridge-screen";
 import { captainScreen } from "./client/captain-screen";
 import { chatScreen } from "./client/chat-screen";
 import { SettingsScreen } from "./client/settings-screen";
+import { provideWorkspaceLayouts } from "./client/use-file-links";
 import { CaptainsSidebarItem } from "./client/sidebar";
 
 export default function contribute(client: PluginClientContext) {
   const openScreen = (input: PluginOpenScreenInput) => client.openScreen(input);
   const openSettings = () => client.openSettings("settings");
+  provideWorkspaceLayouts((workspaceId) => client.workspaceLayout(workspaceId));
   client.addScreen({
     id: "status",
     title: "Puente",
@@ -22,5 +24,5 @@ export default function contribute(client: PluginClientContext) {
     icon: "Anchor",
     Component: SettingsScreen,
   });
-  return () => {};
+  return () => provideWorkspaceLayouts(null);
 }
