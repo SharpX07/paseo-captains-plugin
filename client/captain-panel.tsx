@@ -349,7 +349,6 @@ function CaptainFacts({
   navigation: Navigation;
   openScreen: OpenScreen;
 }) {
-  const styles = stylesFor(colors);
   const asks = pendingAsks(data.asks, captain.id);
   const today = data.usageToday.filter((row) => row.captainId === captain.id);
   const cost = today.reduce((sum, row) => sum + row.costUsd, 0);
@@ -382,10 +381,6 @@ function CaptainFacts({
           value={relativeTime(captain.wokenAt) ?? ""}
         />
       ) : null}
-      <View style={local.fact}>
-        <Text style={styles.muted}>Repo</Text>
-        <Text style={styles.mono}>{captain.repo}</Text>
-      </View>
       <View style={local.actions}>
         <Button colors={colors} label="Ajustes del Capitán" onPress={openSettings} />
         <Button

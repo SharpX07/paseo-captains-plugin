@@ -10,20 +10,21 @@ decide desde el Buzón y es el único que ordena un merge.
   Práctico decide: primero por reglas (etiqueta, dominio en el texto) y, si no alcanzan, con un
   agente corto. Si un dominio tiene varios Capitanes, el ticket va al menos cargado.
   El Capitán también crea los suyos con `ticket_create` para las tareas que Miguel le pide en el chat.
-- **Capitán.** Un agente de Paseo por dominio con el perfil `captains-capitan`. Escribe su plan en
-  la Bitácora, congela un contrato por ticket y lanza Marineros con `create_agent`. Es un agente de
-  fondo: no aparece entre los hilos, sino en su propia sección de la barra lateral, con un personaje
-  animado que muestra si trabaja, espera o tiene algo en el Buzón, y su último mensaje. Al hacer
-  clic se abre su chat: burbujas, sin el detalle de herramientas, con los avisos del harness como
-  marcas. Cada Marinero que lanza, que la Capitanía le rechaza, al que le encarga más trabajo o
+- **Capitán.** Un agente de Paseo por dominio con el perfil `captains-capitan`. Es un orquestador
+  sin repo propio: se da de alta con nombre y dominio, trabaja en su carpeta `capitanes/<id>` y
+  elige el repo de cada Marinero al crear su workspace (`create_workspace` con `path`). Escribe su
+  plan en la Bitácora, congela un contrato por ticket y lanza Marineros con `create_agent`. Es un
+  agente de fondo: no aparece entre los hilos, sino en su propia sección de la barra lateral, con un
+  personaje animado que muestra si trabaja, espera o tiene algo en el Buzón, y su último mensaje. Al
+  hacer clic se abre su chat: burbujas, sin el detalle de herramientas, con los avisos del harness
+  como marcas. Cada Marinero que lanza, que la Capitanía le rechaza, al que le encarga más trabajo o
   que termina aparece en el chat como una tarjeta que abre al Marinero. A la derecha, un panel de
   detalles lista sus Marineros con el estado que Paseo ve ahora (trabajando, en espera, pide
-  permiso, con error), sus tickets y datos del Capitán. El detalle completo sigue en la vista
-  normal del agente. Una bolita marca el chat con un
-  mensaje del Capitán que no has abierto; lo leído se guarda en el estado, así que vale para todos
-  tus dispositivos. En sus ajustes cambias su personaje, modelo, razonamiento y modo, o lo das de
-  baja: se archiva su agente y su historial se conserva. No se da de baja con tickets abiertos ni
-  con Marineros trabajando.
+  permiso, con error), sus tickets y datos del Capitán. El detalle completo sigue en la vista normal
+  del agente. Una bolita marca el chat con un mensaje del Capitán que no has abierto; lo leído se
+  guarda en el estado, así que vale para todos tus dispositivos. En sus ajustes cambias su
+  personaje, modelo, razonamiento y modo, o lo das de baja: se archiva su agente y su historial se
+  conserva. No se da de baja con tickets abiertos ni con Marineros trabajando.
   En web y Electron el chat adjunta archivos de cualquier tipo (máx. 20 MB) con el clip, pegando o
   arrastrando: se guardan en el daemon y esperan como chips sobre el input (miniatura si es imagen,
   nombre corto si no, con botón de quitar). Al enviar, el texto lleva una línea `Path: <ruta>` por
@@ -39,10 +40,12 @@ decide desde el Buzón y es el único que ordena un merge.
   cuenta, aunque su hilo siga ahí. La pestaña Sistema del Puente muestra lo que mide.
 - **Estaciones.** Un host conectado a este daemon (`paseo host`) con la metadata
   `captains.station=true` recibe Marineros: el Capitán los lanza con `marinero_estacion` y les
-  escribe con `marinero_estacion_enviar`. La estación no necesita el plugin. El plugin de aquí pone
-  el perfil del Marinero allí, crea el worktree en la estación y vigila el turno. El bloque JSON
-  con que termina el Marinero se guarda como su reporte. Metadata opcional: `captains.root` (dónde
-  están los clones; por defecto la misma ruta que aquí) y `captains.maxMarineros` (por defecto 4).
+  escribe con `marinero_estacion_enviar`, pasando el repo (`dueño/repo` o la ruta del clon). La
+  estación no necesita el plugin. El plugin de aquí pone el perfil del Marinero allí, crea el
+  worktree en la estación y vigila el turno. El bloque JSON con que termina el Marinero se guarda
+  como su reporte. Metadata opcional: `captains.root` (dónde están los clones: `<root>/<repo>`; sin
+  ella, el repo se pasa como ruta del clon en la estación) y `captains.maxMarineros` (por defecto
+  4).
   La estación usa sus propias credenciales de agente y de `gh`. Su evidencia son citas
   (comandos, commits, PR, CI) y no archivos de la Bodega. El presupuesto vale igual; la memoria,
   el disco y el límite de agentes de esta máquina no. Una estación puede ser una microVM Firecracker
@@ -53,11 +56,15 @@ decide desde el Buzón y es el único que ordena un merge.
 - **Contratos.** El Capitán congela la v1 con `contract_freeze` y cada versión nueva con
   `contract_amend`, sin pasar por el Buzón. Cada versión deja una entrada en
   `contracts/<ticket>/CHANGELOG.md` con fecha, motivo y diff, y el harness avisa a los Marineros
-  del ticket que están trabajando. El Inspector revisa contra la última versión congelada.
+  del ticket que están trabajando. El Inspector revisa contra la última versión congelada. Un
+  glob del alcance puede llevar prefijo `dueño/repo:` y vale solo en ese repo; sin prefijo vale en
+  cualquiera. El repo de cada archivo sale de la URL de su PR.
 - **Verificación.** `pr_abierto` manda los PRs a reglas fijas (CI, tamaño, orden de la pila,
   alcance del contrato, manifiestos de dependencias) y luego al Inspector, con el perfil
-  `captains-inspector`, de solo lectura. Si aprueba, publica la guía del PR en cada PR y abre la
-  orden de merge.
+  `captains-inspector`, de solo lectura. Una pila se revisa dentro de cada repo. El Inspector lee
+  el `AGENTS.md` de cada repo de los PRs desde un clon local que el harness conozca (workspaces de
+  Paseo); si no hay clon, revisa ese repo solo con su diff. Si aprueba, publica la guía del PR en
+  cada PR y abre la orden de merge.
 - **Merge.** Solo cuando Miguel responde «Mergear». El harness mergea PR por PR, actualiza las
   ramas que quedaron atrás y se detiene ante conflictos o CI en rojo. Si los PRs cambiaron desde la
   aprobación, lanza otra ronda del Inspector.
@@ -77,6 +84,7 @@ Bajo la raíz configurada (por defecto `$CAPTAINS_ROOT` o `~/harness`):
 | Carpeta                | Qué es                                                                  |
 | ---------------------- | ----------------------------------------------------------------------- |
 | `kb/`                  | Bitácora: repo git con planes, reglas, digests, contratos, RFCs y ADRs  |
+| `capitanes/<id>/`      | Carpeta de trabajo de cada Capitán (no es un repo)                      |
 | `artifacts/`           | Bodega: evidencia de los Marineros y reportes del Inspector, por ticket |
 | `attachments/`         | Adjuntos del chat, por Capitán, con el nombre saneado                   |
 | `state/harness.sqlite` | Estado: Capitanes, tickets, Asks, Marineros, rondas y consumo           |
