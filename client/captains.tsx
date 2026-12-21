@@ -275,7 +275,6 @@ export function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => v
   const toast = useToast();
   const [id, setId] = useState("");
   const [domain, setDomain] = useState("");
-  const [repo, setRepo] = useState("");
   const [avatar, setAvatar] = useState<Avatar | null>(null);
   // Until Miguel picks one, the preview follows the name: the character it would get anyway.
   const shown = avatar ?? avatarFor({ id: id.trim() || "capitan" });
@@ -284,7 +283,6 @@ export function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => v
       create({
         id,
         domain,
-        repo,
         ...(avatar ? { avatarShape: avatar.shape, avatarColor: avatar.color } : {}),
       }),
     onSuccess: (captain) => {
@@ -300,7 +298,8 @@ export function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => v
       <View style={styles.row}>
         <CaptainAvatar shape={shown.shape} color={shown.color} state="listening" size={56} />
         <Text style={StyleSheet.compose(styles.muted, styles.grow)}>
-          Gobierna un dominio: recibe sus tickets, lanza Marineros y te consulta en el Buzón.
+          Gobierna un dominio: recibe sus tickets, lanza Marineros en los repos que haga falta y te
+          consulta en el Buzón.
         </Text>
       </View>
       <Field
@@ -317,20 +316,13 @@ export function NewCaptain({ colors, onDone }: { colors: Colors; onDone: () => v
         onChangeText={setDomain}
         placeholder="pagos"
       />
-      <Field
-        colors={colors}
-        label="Repo"
-        value={repo}
-        onChangeText={setRepo}
-        placeholder="/ruta/al/repo"
-      />
       <AvatarPicker colors={colors} value={shown} onChange={setAvatar} />
       <View style={styles.row}>
         <Button
           colors={colors}
           label="Dar de alta"
           primary
-          disabled={isPending || !id.trim() || !domain.trim() || !repo.trim()}
+          disabled={isPending || !id.trim() || !domain.trim()}
           onPress={submit}
         />
         <Button colors={colors} label="Cancelar" onPress={onDone} />

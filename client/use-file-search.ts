@@ -19,7 +19,7 @@ export interface FileSearch {
 
 const NO_HITS: readonly FileHit[] = [];
 
-// The files of the Capitán's repo that match `query`, asked for only while `wanted`.
+// The files of the Capitán's folder that match `query`, asked for only while `wanted`.
 export function useFileSearch(
   captainId: string,
   agentId: string | null,

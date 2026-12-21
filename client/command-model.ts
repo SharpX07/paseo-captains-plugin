@@ -57,7 +57,7 @@ export interface MenuEntry {
   token: string;
 }
 
-/** A file or directory of the Capitán's repo, as the search lists it. */
+/** A file or directory of the Capitán's folder, as the search lists it. */
 export interface FileHit {
   path: string;
   kind: "file" | "directory";

@@ -371,12 +371,13 @@ function Facts({ colors, captain }: { colors: Colors; captain: CaptainOverview }
         <Text style={styles.body}>{captain.domain}</Text>
       </View>
       <View style={styles.stackTight}>
-        <Text style={styles.muted}>Repo</Text>
-        <Text style={styles.mono}>{captain.repo}</Text>
+        <Text style={styles.muted}>Carpeta de trabajo</Text>
+        <Text style={styles.mono}>{captain.home}</Text>
       </View>
       <Text style={styles.muted}>
-        El dominio y el repo fijan su resumen en la Bitácora y a qué tickets lo envía el Práctico.
-        Para cambiarlos, da de alta otro Capitán y da de baja este.
+        No tiene repo propio: elige el repo de cada Marinero. El dominio fija su resumen en la
+        Bitácora y a qué tickets lo envía el Práctico. Para cambiarlo, da de alta otro Capitán y da
+        de baja este.
       </Text>
     </Panel>
   );
