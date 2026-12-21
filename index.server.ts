@@ -77,7 +77,11 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(captainCrewRpc, async (input, context) => {
     remember(context.paseo);
-    return captainCrew(crew, context.paseo, input.id);
+    const { marineros } = await captainCrew(crew, context.paseo, input.id);
+    const prs = await crew.marineroPrs(marineros);
+    return {
+      marineros: marineros.map((marinero, index) => Object.assign(marinero, { pr: prs[index] })),
+    };
   });
   server.handle(usageHistoryRpc, async (input) => usageHistory(crew, input.days));
   server.handle(markCaptainReadRpc, async (input) => {

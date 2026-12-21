@@ -1,22 +1,23 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Icon, Markdown } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { captainCrewRpc, type CrewMember, type Overview } from "../shared/rpc";
 import type { OpenScreen } from "./captains";
 import { type AgentOption, useAgentControls } from "./chat-controls";
+import { Button, Chip, type Colors, IconButton, Segment, stylesFor } from "./kit";
 import {
-  Button,
-  Chip,
-  type Colors,
-  IconButton,
-  Segment,
-  stylesFor,
-  type Tone,
-  toneColor,
-} from "./kit";
+  clockOf,
+  crewGroups,
+  extraTitle,
+  marineroName,
+  type Phase,
+  phaseOf,
+  prChip,
+  summaryHeading,
+} from "./crew-model";
 import {
   type CaptainOverview,
   CLOSED_TICKET_STATUSES,
@@ -49,15 +50,19 @@ const local = StyleSheet.create({
     paddingBottom: 8,
   },
   tabs: { paddingHorizontal: 16, paddingBottom: 12 },
-  body: { paddingHorizontal: 16, paddingBottom: 24, gap: 16 },
+  body: { paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
   group: { gap: 6 },
   groupHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
-  item: { flexDirection: "row", gap: 10, padding: 10, borderRadius: 10, borderWidth: 1 },
-  dot: { width: 8, height: 8, borderRadius: 4, marginTop: 6 },
-  itemText: { flex: 1, minWidth: 0, gap: 2 },
+  item: { borderRadius: 10, borderWidth: 1 },
+  head: { paddingHorizontal: 10, paddingVertical: 8, gap: 4 },
+  line: { flexDirection: "row", alignItems: "center", gap: 8 },
+  name: { flex: 1, minWidth: 0 },
+  detail: { paddingHorizontal: 10, paddingBottom: 10, gap: 8 },
   meta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   fact: { gap: 2 },
-  actions: { gap: 8 },
+  factRow: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
+  factValue: { flexShrink: 1, textAlign: "right" },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });
 
 const tints = new Map<string, object>();
@@ -79,49 +84,52 @@ function useCrew(captainId: string) {
   });
 }
 
-interface LiveState {
-  label: string;
-  tone: Tone;
-  active: boolean;
+const EXPANDED = { expanded: true };
+const COLLAPSED = { expanded: false };
+
+function MarineroDetail({
+  colors,
+  marinero,
+  phase,
+  onOpen,
+}: {
+  colors: Colors;
+  marinero: CrewMember;
+  phase: Phase;
+  onOpen: ((agentId: string, serverId: string | null) => void) | null;
+}) {
+  const styles = stylesFor(colors);
+  const open = useCallback(
+    () => onOpen?.(marinero.agentId, marinero.serverId ?? null),
+    [onOpen, marinero.agentId, marinero.serverId],
+  );
+  const extra = extraTitle(marinero);
+  const pr = marinero.pr;
+  return (
+    <View style={local.detail}>
+      {extra ? <Text style={styles.body}>{extra}</Text> : null}
+      {marinero.live?.error ? <Text style={styles.danger}>{marinero.live.error}</Text> : null}
+      {marinero.summary ? (
+        <View style={local.fact}>
+          <Text style={styles.muted}>{summaryHeading(phase)}</Text>
+          <Markdown>{marinero.summary}</Markdown>
+        </View>
+      ) : null}
+      {marinero.branch ? <Text style={styles.mono}>{marinero.branch}</Text> : null}
+      <View style={local.meta}>
+        {pr ? (
+          <ExternalLink href={pr.url}>
+            <Text style={styles.link}>{prChip(pr).label}</Text>
+          </ExternalLink>
+        ) : null}
+        {marinero.live?.model ? <Text style={styles.muted}>{marinero.live.model}</Text> : null}
+        {onOpen ? <Button colors={colors} label="Abrir hilo" onPress={open} /> : null}
+      </View>
+    </View>
+  );
 }
 
-// What the Marinero is doing now. Paseo's live view wins; the harness record fills in otherwise.
-function liveState(marinero: CrewMember): LiveState {
-  if (marinero.archivedAt) return { label: "Archivado", tone: "neutral", active: false };
-  const live = marinero.live;
-  if (!live) {
-    if (marinero.serverId) {
-      const working = marinero.status === "trabajando";
-      return {
-        label: working ? "Trabajando en estación" : "En estación",
-        tone: working ? "accent" : "neutral",
-        active: working,
-      };
-    }
-    return { label: "Paseo no lo encuentra", tone: "warning", active: false };
-  }
-  if (live.permissions > 0) return { label: "Pide permiso", tone: "warning", active: true };
-  switch (live.status) {
-    case "running":
-      return { label: "Trabajando", tone: "accent", active: true };
-    case "initializing":
-      return { label: "Arrancando", tone: "accent", active: true };
-    case "error":
-      return { label: "Con error", tone: "danger", active: false };
-    case "closed":
-      return { label: "Cerrado", tone: "neutral", active: false };
-    default:
-      return { label: "En espera", tone: "neutral", active: false };
-  }
-}
-
-const REPORT_LABELS: Record<string, { label: string; tone: Tone }> = {
-  hecho: { label: "Reportó: hecho", tone: "success" },
-  bloqueado: { label: "Reportó: bloqueado", tone: "warning" },
-  cambio_contrato: { label: "Pide cambio de contrato", tone: "warning" },
-  sin_reporte: { label: "Terminó sin reporte", tone: "danger" },
-};
-
+// Folded: the ticket, a state chip, the PR with its CI and how long. Pressed: the rest.
 function MarineroItem({
   colors,
   marinero,
@@ -132,56 +140,42 @@ function MarineroItem({
   onOpen: ((agentId: string, serverId: string | null) => void) | null;
 }) {
   const styles = stylesFor(colors);
-  const state = liveState(marinero);
-  const report = state.active ? null : REPORT_LABELS[marinero.status];
-  const open = useCallback(
-    () => onOpen?.(marinero.agentId, marinero.serverId ?? null),
-    [onOpen, marinero.agentId, marinero.serverId],
-  );
-  const border = tint(`b${state.active ? colors.accent : colors.border}`, {
-    borderColor: state.active ? colors.accent : colors.border,
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useCallback(() => setExpanded((value) => !value), []);
+  const phase = phaseOf(marinero);
+  const pr = marinero.pr ? prChip(marinero.pr) : null;
+  const border = tint(`b${phase.active ? colors.accent : colors.border}`, {
+    borderColor: phase.active ? colors.accent : colors.border,
   });
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${marinero.title ?? "Marinero"}: ${state.label}`}
-      disabled={!onOpen}
-      onPress={open}
-      style={StyleSheet.compose(local.item, border)}
-    >
-      <View
-        style={StyleSheet.compose(
-          local.dot,
-          tint(`d${state.tone}`, { backgroundColor: toneColor(colors, state.tone) }),
-        )}
-      />
-      <View style={local.itemText}>
-        <Text style={styles.title} numberOfLines={2}>
-          {marinero.title ?? `Marinero ${marinero.agentId.slice(0, 8)}`}
-        </Text>
-        <View style={local.meta}>
-          <Text style={styles.muted}>{state.label}</Text>
-          {marinero.ticketId ? <Text style={styles.mono}>{marinero.ticketId}</Text> : null}
-          <Text style={styles.muted}>lanzado {relativeTime(marinero.createdAt)}</Text>
+    <View style={StyleSheet.compose(local.item, border)}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${marineroName(marinero)}: ${phase.label}`}
+        accessibilityState={expanded ? EXPANDED : COLLAPSED}
+        onPress={toggle}
+        style={local.head}
+      >
+        <View style={local.line}>
+          <Text style={StyleSheet.compose(styles.title, local.name)} numberOfLines={1}>
+            {marineroName(marinero)}
+          </Text>
+          <Text style={styles.muted}>{relativeTime(clockOf(marinero, phase))}</Text>
+          <Icon
+            name={expanded ? "ChevronUp" : "ChevronDown"}
+            size={14}
+            color={colors.foregroundMuted}
+          />
         </View>
-        {report ? (
-          <View style={local.meta}>
-            <Chip colors={colors} label={report.label} tone={report.tone} />
-            {marinero.live?.model ? <Text style={styles.muted}>{marinero.live.model}</Text> : null}
-          </View>
-        ) : null}
-        {marinero.live?.error ? (
-          <Text style={styles.danger} numberOfLines={2}>
-            {marinero.live.error}
-          </Text>
-        ) : null}
-        {marinero.summary ? (
-          <Text style={styles.muted} numberOfLines={3}>
-            {marinero.summary}
-          </Text>
-        ) : null}
-      </View>
-    </Pressable>
+        <View style={local.meta}>
+          <Chip colors={colors} label={phase.label} tone={phase.tone} />
+          {pr ? <Chip colors={colors} label={pr.label} tone={pr.tone} /> : null}
+        </View>
+      </Pressable>
+      {expanded ? (
+        <MarineroDetail colors={colors} marinero={marinero} phase={phase} onOpen={onOpen} />
+      ) : null}
+    </View>
   );
 }
 
@@ -223,16 +217,7 @@ function Crew({
   const crew = useCrew(captainId);
   const [showArchived, setShowArchived] = useState(false);
   const toggleArchived = useCallback(() => setShowArchived((value) => !value), []);
-  const groups = useMemo(() => {
-    const all = crew.data?.marineros ?? [];
-    const alive = all.filter((marinero) => !marinero.archivedAt);
-    return {
-      alive,
-      active: alive.filter((marinero) => liveState(marinero).active),
-      idle: alive.filter((marinero) => !liveState(marinero).active),
-      archived: all.filter((marinero) => marinero.archivedAt),
-    };
-  }, [crew.data]);
+  const groups = useMemo(() => crewGroups(crew.data?.marineros ?? []), [crew.data]);
   if (crew.error || !crew.data) {
     return (
       <View style={local.body}>
@@ -244,7 +229,7 @@ function Crew({
       </View>
     );
   }
-  const { alive, active, idle, archived } = groups;
+  const { alive, working, idle, archived } = groups;
   return (
     <View style={local.body}>
       {alive.length === 0 ? (
@@ -252,8 +237,8 @@ function Crew({
           Sin Marineros vivos. Cuando el Capitán lance uno, aparece aquí en unos segundos.
         </Text>
       ) : null}
-      <Group colors={colors} title="Trabajando" marineros={active} onOpen={onOpen} />
-      <Group colors={colors} title="En espera" marineros={idle} onOpen={onOpen} />
+      <Group colors={colors} title="Trabajando" marineros={working} onOpen={onOpen} />
+      <Group colors={colors} title="Inactivos" marineros={idle} onOpen={onOpen} />
       {archived.length > 0 ? (
         <Pressable accessibilityRole="button" onPress={toggleArchived} style={local.groupHeader}>
           <Icon
@@ -299,6 +284,7 @@ function Tickets({
           data={data}
           navigation={navigation}
           showCaptain={false}
+          compact
         />
       )}
       {closed > 0 ? <Text style={styles.muted}>{closed} cerrados</Text> : null}
@@ -313,9 +299,9 @@ function labelOf(options: readonly AgentOption[], value: string | null) {
 function Fact({ colors, label, value }: { colors: Colors; label: string; value: string }) {
   const styles = stylesFor(colors);
   return (
-    <View style={local.fact}>
+    <View style={local.factRow}>
       <Text style={styles.muted}>{label}</Text>
-      <Text style={styles.body}>{value}</Text>
+      <Text style={StyleSheet.compose(styles.body, local.factValue)}>{value}</Text>
     </View>
   );
 }
@@ -362,13 +348,14 @@ function CaptainFacts({
     () => openScreen({ screenId: "captain", params: { id: captain.id } }),
     [openScreen, captain.id],
   );
+  const [more, setMore] = useState(false);
+  const toggleMore = useCallback(() => setMore((value) => !value), []);
   const agentId = captain.agentId;
   const openAgent = useCallback(() => {
     if (agentId) navigation?.openAgent({ agentId });
   }, [navigation, agentId]);
   return (
     <View style={local.body}>
-      {agentId ? <AgentFacts colors={colors} agentId={agentId} /> : null}
       <Fact colors={colors} label="Hoy" value={`${turns} turnos · US$ ${cost.toFixed(2)}`} />
       <Fact
         colors={colors}
@@ -382,10 +369,25 @@ function CaptainFacts({
           value={relativeTime(captain.wokenAt) ?? ""}
         />
       ) : null}
-      <View style={local.fact}>
-        <Text style={styles.muted}>Repo</Text>
-        <Text style={styles.mono}>{captain.repo}</Text>
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={more ? EXPANDED : COLLAPSED}
+        onPress={toggleMore}
+        style={local.groupHeader}
+      >
+        <Icon
+          name={more ? "ChevronDown" : "ChevronRight"}
+          size={12}
+          color={colors.foregroundMuted}
+        />
+        <Text style={styles.sectionTitle}>Modelo y repo</Text>
+      </Pressable>
+      {more ? (
+        <>
+          {agentId ? <AgentFacts colors={colors} agentId={agentId} /> : null}
+          <Fact colors={colors} label="Repo" value={captain.repo} />
+        </>
+      ) : null}
       <View style={local.actions}>
         <Button colors={colors} label="Ajustes del Capitán" onPress={openSettings} />
         <Button

@@ -11,7 +11,7 @@ import {
   diffContracts,
   latestContract,
 } from "./contracts";
-import { prFacts } from "./github";
+import { type ChecksState, prFacts } from "./github";
 import type { Started } from "./harness";
 import { Inspector, type Verdict } from "./inspector";
 import { endTicket, releaseCrew } from "./cleanup";
@@ -83,6 +83,15 @@ async function countRunning(paseo: PaseoApi, agentIds: string[]) {
   return statuses.filter((status) => status === "running" || status === "initializing").length;
 }
 
+const PR_BADGE_TTL_MS = 30_000;
+
+interface PrBadge {
+  number: number;
+  url: string;
+  checks: ChecksState;
+  head: string;
+}
+
 export class CrewError extends Error {
   constructor(message: string) {
     super(message);
@@ -111,6 +120,46 @@ export class Crew {
     this.merger = new Merger(this);
     this.vigia = new Vigia(this);
     this.stations = new Stations(this);
+  }
+
+  private readonly prBadges = new Map<string, { at: number; badge: Promise<PrBadge | null> }>();
+
+  // The panel polls every few seconds; GitHub is asked about a PR once per PR_BADGE_TTL_MS.
+  private prBadge(url: string) {
+    const hit = this.prBadges.get(url);
+    if (hit && Date.now() - hit.at < PR_BADGE_TTL_MS) return hit.badge;
+    const badge = prFacts(url)
+      .then((facts) => ({ number: facts.number, url, checks: facts.checks, head: facts.head }))
+      .catch(() => null);
+    this.prBadges.set(url, { at: Date.now(), badge });
+    return badge;
+  }
+
+  // The PR each live Marinero opened, found among its ticket's PRs by branch; null when none
+  // matches or GitHub does not answer.
+  async marineroPrs(
+    marineros: readonly {
+      ticketId: string | null;
+      branch: string | null;
+      archivedAt?: string | null;
+    }[],
+  ) {
+    const state = await this.state();
+    return Promise.all(
+      marineros.map(async (marinero) => {
+        const ticket =
+          marinero.ticketId && !marinero.archivedAt ? state.ticket(marinero.ticketId) : null;
+        if (!ticket || ticket.prs.length === 0) return null;
+        const badges = (await Promise.all(ticket.prs.map((pr) => this.prBadge(pr.url)))).filter(
+          (badge) => badge !== null,
+        );
+        const sole = badges.length === 1 ? badges[0] : undefined;
+        const mine = marinero.branch
+          ? badges.find((badge) => badge.head === marinero.branch)
+          : sole;
+        return mine ? { number: mine.number, url: mine.url, checks: mine.checks } : null;
+      }),
+    );
   }
 
   // Once, when a ticket reaches hecho or descartado: asks out of the Buzón, dependents told.

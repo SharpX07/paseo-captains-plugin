@@ -159,6 +159,15 @@ export const captainCrewRpc = defineRpc({
             error: z.string().nullable(),
           })
           .nullable(),
+        // The PR it opened, with the state of its checks, when its ticket has one.
+        pr: z
+          .object({
+            number: z.number(),
+            url: z.string(),
+            checks: z.enum(["verde", "pendiente", "rojo"]),
+          })
+          .nullable()
+          .optional(),
       }),
     ),
   }),

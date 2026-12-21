@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { createTicketRpc, type MarineroView, type Overview, type TicketView } from "../shared/rpc";
 import { CaptainAvatar, lookFor } from "./character";
+import { clip, prsLabel } from "./crew-model";
 import {
   Button,
   Chip,
@@ -175,7 +176,7 @@ export function MarineroRow({
           </Text>
           {marinero.serverId ? <Chip colors={colors} label="estación" /> : null}
         </View>
-        {marinero.summary ? (
+        {marinero.summary && marinero.status !== "trabajando" ? (
           <Text style={styles.muted} numberOfLines={2}>
             {marinero.summary}
           </Text>
@@ -196,17 +197,23 @@ function TicketDetails({
   ticket,
   crew,
   navigation,
+  compact,
 }: {
   colors: Colors;
   ticket: TicketView;
   crew: MarineroView[];
   navigation: Navigation;
+  compact: boolean;
 }) {
   const styles = stylesFor(colors);
   return (
     <View style={local.details}>
       <Stepper colors={colors} status={ticket.status} />
-      {ticket.summary ? <Text style={styles.body}>{ticket.summary}</Text> : null}
+      {ticket.summary ? (
+        <Text style={styles.body}>
+          {compact ? clip(ticket.summary, SUMMARY_CLIP) : ticket.summary}
+        </Text>
+      ) : null}
       {!ticket.summary && ticket.body ? (
         <Text style={styles.muted} numberOfLines={6}>
           {ticket.body}
@@ -218,7 +225,9 @@ function TicketDetails({
             Inspector · ronda {ticket.inspection.round} · {statusLabel(ticket.inspection.status)}
           </Text>
           {ticket.inspection.summary ? (
-            <Text style={styles.body}>{ticket.inspection.summary}</Text>
+            <Text style={styles.body}>
+              {compact ? clip(ticket.inspection.summary, SUMMARY_CLIP) : ticket.inspection.summary}
+            </Text>
           ) : null}
         </View>
       ) : null}
@@ -227,7 +236,9 @@ function TicketDetails({
           <SectionTitle colors={colors}>Pull requests</SectionTitle>
           {ticket.prs.map((pr) => (
             <ExternalLink key={pr.url} href={pr.url}>
-              <Text style={styles.link}>{pr.title ?? pr.url}</Text>
+              <Text style={styles.link} numberOfLines={compact ? 1 : undefined}>
+                {pr.title ?? pr.url}
+              </Text>
             </ExternalLink>
           ))}
         </View>
@@ -287,7 +298,7 @@ function TicketMeta({
       {ticket.prs.length > 0 ? (
         <View style={local.metaItem}>
           <Icon name="GitPullRequest" size={13} color={colors.foregroundMuted} />
-          <Text style={styles.muted}>{ticket.prs.length}</Text>
+          <Text style={styles.muted}>{prsLabel(ticket.prs)}</Text>
         </View>
       ) : null}
     </View>
@@ -302,6 +313,7 @@ export function TicketRow({
   navigation,
   first,
   showCaptain = true,
+  compact = false,
 }: {
   colors: Colors;
   ticket: TicketView;
@@ -309,6 +321,7 @@ export function TicketRow({
   navigation: Navigation;
   first: boolean;
   showCaptain?: boolean;
+  compact?: boolean;
 }) {
   const styles = stylesFor(colors);
   const [open, setOpen] = useState(false);
@@ -349,12 +362,19 @@ export function TicketRow({
         />
       </Pressable>
       {open ? (
-        <TicketDetails colors={colors} ticket={ticket} crew={crew} navigation={navigation} />
+        <TicketDetails
+          colors={colors}
+          ticket={ticket}
+          crew={crew}
+          navigation={navigation}
+          compact={compact}
+        />
       ) : null}
     </View>
   );
 }
 
+const SUMMARY_CLIP = 320;
 const EXPANDED = { expanded: true };
 const COLLAPSED = { expanded: false };
 
@@ -484,12 +504,14 @@ export function TicketList({
   data,
   navigation,
   showCaptain = true,
+  compact = false,
 }: {
   colors: Colors;
   tickets: readonly TicketView[];
   data: Overview;
   navigation: Navigation;
   showCaptain?: boolean;
+  compact?: boolean;
 }) {
   const styles = stylesFor(colors);
   return (
@@ -503,6 +525,7 @@ export function TicketList({
           navigation={navigation}
           first={index === 0}
           showCaptain={showCaptain}
+          compact={compact}
         />
       ))}
     </View>
