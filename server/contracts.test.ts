@@ -1,4 +1,4 @@
-// Run with: node --test server/contracts.test.ts (from captains/plugin, after npm ci).
+// Run with: node --test server/contracts.test.ts (from the repository root, after npm ci).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
