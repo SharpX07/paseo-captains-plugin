@@ -1,9 +1,10 @@
 import { useComposers, usePaseo } from "@getpaseo/plugin/client";
-import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Colors } from "./kit";
+import { type GroupableModel, groupModels, type ModelGroups } from "./model-groups";
 import { errorText } from "./overview";
 
 interface Option {
@@ -76,6 +77,28 @@ function buildStyles(c: Colors) {
     optionLabel: { color: c.foreground, fontSize: 13 },
     optionDescription: { color: c.foregroundMuted, fontSize: 11 },
     check: { width: 14 },
+    scroll: { flexShrink: 1 },
+    search: {
+      marginHorizontal: 10,
+      marginBottom: 4,
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface2,
+      color: c.foreground,
+      fontSize: 13,
+    },
+    groupRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingVertical: 7,
+      paddingHorizontal: 12,
+    },
+    groupLabel: { color: c.foregroundMuted, fontSize: 12, fontWeight: "500" },
+    empty: { color: c.foregroundMuted, fontSize: 12, paddingHorizontal: 12, paddingVertical: 7 },
   });
 }
 
@@ -176,6 +199,119 @@ function Picker({
   );
 }
 
+const EXPANDED = { expanded: true } as const;
+const COLLAPSED = { expanded: false } as const;
+
+function toOption(model: GroupableModel): Option {
+  return { value: model.id, label: model.label, description: model.description };
+}
+
+// The model pill, like Paseo's own selector: a search box, the current models, and the legacy
+// ones folded under «Modelos anteriores (N)». The group opens on its own when the agent already
+// runs on a legacy model, or while a search is typed.
+function ModelPicker({
+  styles,
+  colors,
+  value,
+  catalog,
+  onChange,
+}: {
+  styles: Styles;
+  colors: Colors;
+  value: string | null;
+  catalog: ModelGroups<GroupableModel>;
+  onChange: (value: string) => Promise<void>;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [legacyToggled, setLegacyToggled] = useState<boolean | null>(null);
+  const models = useMemo(() => [...catalog.current, ...catalog.legacy], [catalog]);
+  const groups = useMemo(() => groupModels(models, query, value), [models, query, value]);
+  const legacyOpen = legacyToggled ?? (groups.legacyOpen || query.trim() !== "");
+  const toggle = useCallback(() => {
+    setOpen((current) => !current);
+    setQuery("");
+    setLegacyToggled(null);
+  }, []);
+  const toggleLegacy = useCallback(() => setLegacyToggled(!legacyOpen), [legacyOpen]);
+  const choose = useCallback(
+    (next: string) => {
+      setOpen(false);
+      if (next === value) return;
+      onChange(next).catch((error: unknown) => toast.show(errorText(error), { variant: "error" }));
+    },
+    [onChange, toast, value],
+  );
+  const current = models.find((model) => model.id === value);
+  if (models.length === 0) return null;
+  const row = (model: GroupableModel) => (
+    <OptionRow
+      key={model.id}
+      styles={styles}
+      colors={colors}
+      option={toOption(model)}
+      selected={model.id === value}
+      onChoose={choose}
+    />
+  );
+  return (
+    <View style={styles.anchor}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Modelo: ${current?.label ?? "por defecto"}`}
+        onPress={toggle}
+        style={open ? styles.pillOpen : styles.pill}
+      >
+        <Icon name="Sparkles" size={13} color={open ? colors.foreground : colors.foregroundMuted} />
+        <Text style={open ? styles.pillTextOpen : styles.pillText} numberOfLines={1}>
+          {current?.label ?? value ?? "Por defecto"}
+        </Text>
+        <Icon name="ChevronDown" size={12} color={colors.foregroundMuted} />
+      </Pressable>
+      {open ? (
+        <View style={styles.panel}>
+          <Text style={styles.panelTitle}>Modelo</Text>
+          <TextInput
+            accessibilityLabel="Buscar modelos"
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Buscar modelos…"
+            placeholderTextColor={colors.foregroundMuted}
+            autoCorrect={false}
+            autoCapitalize="none"
+            style={styles.search}
+          />
+          <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
+            {groups.current.map(row)}
+            {groups.legacy.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={legacyOpen ? EXPANDED : COLLAPSED}
+                onPress={toggleLegacy}
+                style={styles.groupRow}
+              >
+                <Icon
+                  name={legacyOpen ? "ChevronDown" : "ChevronRight"}
+                  size={12}
+                  color={colors.foregroundMuted}
+                />
+                <Text style={styles.groupLabel}>
+                  {`Modelos anteriores (${groups.legacy.length})`}
+                </Text>
+              </Pressable>
+            ) : null}
+            {legacyOpen ? groups.legacy.map(row) : null}
+            {groups.current.length === 0 && groups.legacy.length === 0 ? (
+              <Text style={styles.empty}>Ningún modelo coincide.</Text>
+            ) : null}
+          </ScrollView>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 // The agent's model, reasoning level and mode, changed through the same composer Paseo's own
 // controls use, so the choice sticks to the agent like it does there.
 export function useAgentControls(agentId: string) {
@@ -195,14 +331,13 @@ export function useAgentControls(agentId: string) {
     enabled: provider !== null,
     staleTime: 5 * 60_000,
   });
-  const modelOptions = useMemo<Option[]>(
-    () =>
-      (models.data?.models ?? [])
-        .filter((model) => model.isSelectable !== false && !model.legacy)
-        .map((model) => ({ value: model.id, label: model.label, description: model.description })),
-    [models.data],
-  );
   const model = composer?.agent.model ?? null;
+  // Current and legacy models, both selectable; the chat pill searches and folds them.
+  const modelGroups = useMemo(
+    () => groupModels(models.data?.models ?? [], "", model),
+    [models.data, model],
+  );
+  const modelOptions = useMemo<Option[]>(() => modelGroups.current.map(toOption), [modelGroups]);
   const thinkingOptions = useMemo<Option[]>(() => {
     const current = models.data?.models?.find((item) => item.id === model);
     return (current?.thinkingOptions ?? []).map((option) => ({
@@ -231,6 +366,7 @@ export function useAgentControls(agentId: string) {
     model,
     thinking: composer?.agent.thinking ?? null,
     mode: composer?.agent.mode ?? null,
+    modelGroups,
     modelOptions,
     thinkingOptions,
     modeOptions,
@@ -248,13 +384,11 @@ export function ChatControls({ colors, agentId }: { colors: Colors; agentId: str
   if (!controls.ready) return <View style={styles.row} />;
   return (
     <View style={styles.row}>
-      <Picker
+      <ModelPicker
         styles={styles}
         colors={colors}
-        title="Modelo"
-        icon="Sparkles"
         value={controls.model}
-        options={controls.modelOptions}
+        catalog={controls.modelGroups}
         onChange={controls.setModel}
       />
       <Picker
