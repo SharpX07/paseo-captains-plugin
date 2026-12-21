@@ -506,7 +506,16 @@ export class Inspector {
     const latest = (await this.crew.state()).latestInspection(ticket.id);
     // Without an approval with a hash there is nothing to keep, and no diffs to fetch.
     if (latest?.status !== "aprobado" || !latest.diffHash) return false;
-    return diffKeepsApproval(latest, await readDiffs());
+    // A diff that cannot be read (gh down, a PR gone) cannot prove the approval holds: a new
+    // round, as before diffs were compared.
+    let diffs: string[];
+    try {
+      diffs = await readDiffs();
+    } catch (error) {
+      console.error(`[captains] ${ticket.id}: could not read the PR diffs`, error);
+      return false;
+    }
+    return diffKeepsApproval(latest, diffs);
   }
 
   // Points the latest approval at the PRs' new heads, after approvalSurvives said it holds.

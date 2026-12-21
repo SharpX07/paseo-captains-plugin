@@ -396,6 +396,16 @@ test("a new head with another diff loses the approval", async () => {
   assert.deepEqual(await h.crew.inspector.approvedHeads("T-8"), ["old-head"]);
 });
 
+test("a diff that cannot be read loses the approval and writes nothing", async () => {
+  const h = await approvedRound([DIFF]);
+  const before = h.state.latestInspection("T-8");
+  const survives = await h.crew.inspector.approvalSurvives(h.ticket, async () => {
+    throw new Error("gh: HTTP 502");
+  });
+  assert.equal(survives, false);
+  assert.deepEqual(h.state.latestInspection("T-8"), before);
+});
+
 test("a round approved before diffs were fingerprinted needs a new round", async () => {
   const h = await approvedRound([DIFF]);
   const legacy = h.state.insertInspection(h.ticket.id);
