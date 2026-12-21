@@ -108,7 +108,7 @@ export async function routeWithPractico(input: {
   const domains = await Promise.all(
     captains.map(
       async (captain) =>
-        `## ${captain.id} (dominio ${captain.domain}, repo ${captain.repo})\n${await digestOf(bitacora, captain.domain)}`,
+        `## ${captain.id} (dominio ${captain.domain})\n${await digestOf(bitacora, captain.domain)}`,
     ),
   );
   const prompt = `Eres el Práctico del harness Capitanes. Decide qué Capitán es dueño de este ticket: el que gobierna el dominio donde vive la mayor parte del cambio. No uses herramientas; responde solo con el JSON pedido.
